@@ -1,0 +1,518 @@
+import { createHmac } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRaccountRouter } from "../src/next/router";
+import type { FetchCall } from "./helpers";
+
+const WEBHOOK_SECRET = "whsec_0123456789abcdef0123456789abcdef";
+
+const CONFIG = {
+  serverUrl: "https://account.example.com",
+  clientId: "client-id",
+  clientSecret: "client-secret",
+  redirectUri: "https://app.example.com/api/raccount/callback",
+  scopes: ["profile", "email"],
+  http: { backoffMs: 1 },
+};
+
+const TOKEN_BODY = { access_token: "at-1", refresh_token: "rt-1", expires_in: 900, scope: "profile email" };
+const USERINFO_BODY = { sub: "user-sub-1", name: "Ada", email: "ada@example.com", email_verified: true };
+
+function jsonResponse(body: unknown, init?: ResponseInit): Response {
+  return new Response(JSON.stringify(body), {
+    ...init,
+    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+  });
+}
+
+/** Mock fetch that serves token + userinfo and records calls. */
+function makeBackendMock(overrides: { token?: ResponseInit["status"]; tokenBody?: unknown } = {}) {
+  const impl = vi.fn(async (url: string | URL | RequestInfo, init?: RequestInit): Promise<Response> => {
+    const target = String((url as URL).href ?? url);
+    if (target.endsWith("/oauth/token")) {
+      if (overrides.token) return jsonResponse(overrides.tokenBody ?? { error: "invalid_grant" }, { status: overrides.token });
+      return jsonResponse(TOKEN_BODY);
+    }
+    if (target.endsWith("/api/v1/userinfo")) return jsonResponse(USERINFO_BODY);
+    if (target.endsWith("/oauth/revoke")) return jsonResponse({});
+    throw new Error(`unexpected fetch: ${target}`);
+  });
+  return impl;
+}
+
+function cookiesOf(response: Response): Record<string, string> {
+  const jar: Record<string, string> = {};
+  for (const line of response.headers.getSetCookie()) {
+    const pair = line.split(";")[0]!;
+    const eq = pair.indexOf("=");
+    jar[pair.slice(0, eq)] = decodeURIComponent(pair.slice(eq + 1));
+  }
+  return jar;
+}
+
+function setCookieLines(response: Response): string[] {
+  return response.headers.getSetCookie();
+}
+
+async function loginAndGetFlow(router: { GET(request: Request): Promise<Response> }, next?: string) {
+  const query = next ? `?next=${encodeURIComponent(next)}` : "";
+  const response = await router.GET(new Request(`https://app.example.com/api/raccount/login${query}`));
+  expect(response.status).toBe(302);
+  const cookies = cookiesOf(response);
+  const location = new URL(response.headers.get("location")!);
+  return {
+    response,
+    cookies,
+    cookieLines: setCookieLines(response),
+    state: cookies.raccount_sso_state,
+    verifier: cookies.raccount_sso_verifier,
+    location,
+  };
+}
+
+let warnSpy: ReturnType<typeof vi.spyOn>;
+let errorSpy: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  warnSpy.mockRestore();
+  errorSpy.mockRestore();
+});
+
+describe("GET /api/raccount/login", () => {
+  it("redirects to the authorize URL with state, PKCE S256, and flow cookies", async () => {
+    const impl = makeBackendMock();
+    const router = createRaccountRouter({ config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch }, onLogin: vi.fn() });
+    const flow = await loginAndGetFlow(router);
+
+    const params = flow.location.searchParams;
+    expect(flow.location.origin + flow.location.pathname).toBe("https://account.example.com/oauth/authorize");
+    expect(params.get("response_type")).toBe("code");
+    expect(params.get("client_id")).toBe("client-id");
+    expect(params.get("redirect_uri")).toBe(CONFIG.redirectUri);
+    expect(params.get("scope")).toBe("profile email");
+    expect(params.get("state")).toBe(flow.state);
+    expect(params.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(params.get("code_challenge_method")).toBe("S256");
+    expect(params.get("prompt")).toBeNull();
+
+    expect(flow.state).toMatch(/^[0-9a-f]{64}$/);
+    expect(flow.verifier).toMatch(/^[A-Za-z0-9_-]{86}$/);
+    expect(flow.cookieLines).toHaveLength(2);
+    for (const line of flow.cookieLines) {
+      expect(line).toContain("HttpOnly");
+      expect(line).toContain("SameSite=Lax");
+      expect(line).toContain("Max-Age=600");
+      expect(line).toContain("Path=/api/raccount");
+      expect(line).toContain("Secure"); // request URL was https
+    }
+  });
+
+  it("stores a sanitized ?next= in the returnTo cookie", async () => {
+    const impl = makeBackendMock();
+    const router = createRaccountRouter({ config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch }, onLogin: vi.fn() });
+    const flow = await loginAndGetFlow(router, "/dashboard");
+    expect(flow.cookies.raccount_sso_return_to).toBe("/dashboard");
+    expect(flow.cookieLines).toHaveLength(3);
+  });
+
+  it.each(["//evil.com", "https://evil.com", "http://evil.com/x", "\\evil.com", "/\\evil.com", "javascript:alert(1)", ""])(
+    "rejects unsafe next=%p and stores no returnTo cookie",
+    async (next) => {
+      const impl = makeBackendMock();
+      const router = createRaccountRouter({ config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch }, onLogin: vi.fn() });
+      const flow = await loginAndGetFlow(router, next);
+      expect(flow.cookies.raccount_sso_return_to).toBeUndefined();
+    },
+  );
+
+  it("accepts a same-origin absolute next=", async () => {
+    const impl = makeBackendMock();
+    const router = createRaccountRouter({ config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch }, onLogin: vi.fn() });
+    const flow = await loginAndGetFlow(router, "https://app.example.com/settings");
+    expect(flow.cookies.raccount_sso_return_to).toBe("https://app.example.com/settings");
+  });
+
+  it("supports prompt via config", async () => {
+    const impl = makeBackendMock();
+    const router = createRaccountRouter({
+      config: { ...CONFIG, prompt: "login", fetchImpl: impl as unknown as typeof fetch },
+      onLogin: vi.fn(),
+    });
+    const flow = await loginAndGetFlow(router);
+    expect(flow.location.searchParams.get("prompt")).toBe("login");
+  });
+});
+
+describe("GET /api/raccount/callback", () => {
+  function makeRouter(impl: ReturnType<typeof makeBackendMock>) {
+    const onLogin = vi.fn(async () => undefined);
+    const router = createRaccountRouter({
+      config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch },
+      onLogin,
+      redirects: { afterLogin: "/home", onError: "/login?error=sso" },
+    });
+    return { router, onLogin };
+  }
+
+  function callbackRequest(
+    state: string | undefined,
+    verifier: string | undefined,
+    query: string,
+    returnTo?: string,
+  ): Request {
+    const cookie = [
+      state ? `raccount_sso_state=${state}` : "",
+      verifier ? `raccount_sso_verifier=${verifier}` : "",
+      returnTo ? `raccount_sso_return_to=${encodeURIComponent(returnTo)}` : "",
+    ]
+      .filter(Boolean)
+      .join("; ");
+    return new Request(`https://app.example.com/api/raccount/callback${query}`, {
+      headers: cookie ? { cookie } : {},
+    });
+  }
+
+  it("exchanges the code, calls onLogin with parsed userinfo and tokens, and redirects", async () => {
+    const impl = makeBackendMock();
+    const { router, onLogin } = makeRouter(impl);
+    const flow = await loginAndGetFlow(router);
+
+    const response = await router.GET(
+      callbackRequest(flow.state, flow.verifier, `?code=abc123&state=${flow.state}`),
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/home");
+
+    expect(onLogin).toHaveBeenCalledOnce();
+    const arg = (onLogin.mock.calls[0] as unknown[])[0] as { userinfo: unknown; tokens: unknown; request: Request };
+    expect(arg.userinfo).toMatchObject({ sub: "user-sub-1", email: "ada@example.com" });
+    expect(arg.tokens).toMatchObject({ accessToken: "at-1", refreshToken: "rt-1" });
+    expect(arg.request).toBeInstanceOf(Request);
+
+    // exchange used the config redirect_uri and the PKCE verifier
+    const tokenCall = (impl.mock.calls.find((call) => String(call[0]).endsWith("/oauth/token")) ?? []) as unknown as FetchCall;
+    const form = new URLSearchParams(String(tokenCall[1]?.body ?? ""));
+    expect(form.get("code")).toBe("abc123");
+    expect(form.get("code_verifier")).toBe(flow.verifier);
+    expect(form.get("redirect_uri")).toBe(CONFIG.redirectUri);
+  });
+
+  it("ignores a redirect_uri passed in the callback query (config wins)", async () => {
+    const impl = makeBackendMock();
+    const { router } = makeRouter(impl);
+    const flow = await loginAndGetFlow(router);
+    const response = await router.GET(
+      callbackRequest(flow.state, flow.verifier, `?code=abc&state=${flow.state}&redirect_uri=https://evil.com/cb`),
+    );
+    expect(response.status).toBe(302);
+    const tokenCall = (impl.mock.calls.find((call) => String(call[0]).endsWith("/oauth/token")) ?? []) as unknown as FetchCall;
+    expect(new URLSearchParams(String(tokenCall[1]?.body ?? "")).get("redirect_uri")).toBe(CONFIG.redirectUri);
+  });
+
+  it("clears the single-use state and verifier cookies on every outcome", async () => {
+    const impl = makeBackendMock();
+    const { router } = makeRouter(impl);
+    const flow = await loginAndGetFlow(router);
+    const response = await router.GET(callbackRequest(flow.state, flow.verifier, `?code=abc&state=${flow.state}`));
+    const clears = setCookieLines(response).filter((line) => line.includes("Max-Age=0"));
+    expect(clears.map((line) => line.split("=")[0])).toEqual(["raccount_sso_state", "raccount_sso_verifier", "raccount_sso_return_to"]);
+  });
+
+  it("rejects a mismatched state", async () => {
+    const impl = makeBackendMock();
+    const { router, onLogin } = makeRouter(impl);
+    const flow = await loginAndGetFlow(router);
+    const response = await router.GET(callbackRequest(flow.state, flow.verifier, "?code=abc&state=tampered"));
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/login?error=sso");
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  it("rejects a callback without the state cookie (deleted after first use)", async () => {
+    const impl = makeBackendMock();
+    const { router, onLogin } = makeRouter(impl);
+    const flow = await loginAndGetFlow(router);
+    const response = await router.GET(callbackRequest(undefined, undefined, `?code=abc&state=${flow.state}`));
+    expect(response.headers.get("location")).toBe("/login?error=sso");
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  it("a replayed code exchange fails against the single-use server code and lands on onError", async () => {
+    const impl = makeBackendMock({ token: 400, tokenBody: { error: "invalid_grant", error_description: "code already redeemed" } });
+    const { router, onLogin } = makeRouter(impl);
+    const flow = await loginAndGetFlow(router);
+    const response = await router.GET(callbackRequest(flow.state, flow.verifier, `?code=abc&state=${flow.state}`));
+    expect(response.headers.get("location")).toBe("/login?error=sso");
+    expect(onLogin).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalled();
+  });
+
+  it("redirects to onError without echoing provider error details", async () => {
+    const impl = makeBackendMock();
+    const { router, onLogin } = makeRouter(impl);
+    const response = await router.GET(new Request("https://app.example.com/api/raccount/callback?error=access_denied&error_description=secret-detail"));
+    expect(response.status).toBe(302);
+    const location = response.headers.get("location")!;
+    expect(location).toBe("/login?error=sso");
+    expect(location).not.toContain("access_denied");
+    expect(location).not.toContain("secret-detail");
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  it("merges Set-Cookie headers returned by onLogin into the redirect", async () => {
+    const impl = makeBackendMock();
+    const onLogin = vi.fn(
+      async () => new Response(null, { headers: { "set-cookie": "app_session=s3; Path=/; HttpOnly" } }),
+    );
+    const router = createRaccountRouter({
+      config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch },
+      onLogin,
+      redirects: { afterLogin: "/home" },
+    });
+    const flow = await loginAndGetFlow(router);
+    const response = await router.GET(callbackRequest(flow.state, flow.verifier, `?code=abc&state=${flow.state}`));
+    const names = setCookieLines(response).map((line) => line.split("=")[0]);
+    expect(names).toContain("app_session");
+    expect(names).toContain("raccount_sso_state"); // flow cookies still cleared
+  });
+
+  it("redirects to the returnTo cookie when present", async () => {
+    const impl = makeBackendMock();
+    const { router } = makeRouter(impl);
+    const flow = await loginAndGetFlow(router, "/dashboard");
+    const response = await router.GET(
+      callbackRequest(flow.state, flow.verifier, `?code=abc&state=${flow.state}`, "/dashboard"),
+    );
+    expect(response.headers.get("location")).toBe("/dashboard");
+  });
+});
+
+describe("POST /api/raccount/logout", () => {
+  it("revokes both tokens best-effort, calls onLogout, clears cookies, redirects", async () => {
+    const impl = makeBackendMock();
+    const onLogout = vi.fn();
+    const onGetTokens = vi.fn(async () => ({ accessToken: "at-1", refreshToken: "rt-1" }));
+    const router = createRaccountRouter({
+      config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch },
+      onLogin: vi.fn(),
+      onLogout,
+      onGetTokens,
+      redirects: { afterLogout: "/bye" },
+    });
+
+    const response = await router.POST(new Request("https://app.example.com/api/raccount/logout", { method: "POST" }));
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/bye");
+
+    const revokeCalls = impl.mock.calls.filter((call) => String(call[0]).endsWith("/oauth/revoke")) as unknown as FetchCall[];
+    expect(revokeCalls).toHaveLength(2);
+    const hints = revokeCalls.map((call) => new URLSearchParams(String(call[1]?.body ?? "")).get("token_type_hint"));
+    expect(hints).toEqual(["refresh_token", "access_token"]);
+    expect(onLogout).toHaveBeenCalledOnce();
+    expect(onGetTokens).toHaveBeenCalledOnce();
+    expect(setCookieLines(response).some((line) => line.includes("Max-Age=0"))).toBe(true);
+  });
+
+  it("tolerates revoke transport failures and logs a warning", async () => {
+    const impl = vi.fn(async (url: string | URL | RequestInfo): Promise<Response> => {
+      const target = String(url);
+      if (target.endsWith("/oauth/revoke")) return jsonResponse({}, { status: 503 });
+      throw new Error(`unexpected fetch: ${target}`);
+    });
+    const onLogout = vi.fn();
+    const router = createRaccountRouter({
+      config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch },
+      onLogin: vi.fn(),
+      onLogout,
+      onGetTokens: async () => ({ refreshToken: "rt-1" }),
+      redirects: { afterLogout: "/bye" },
+    });
+    const response = await router.POST(new Request("https://app.example.com/api/raccount/logout", { method: "POST" }));
+    expect(response.status).toBe(302);
+    expect(onLogout).toHaveBeenCalledOnce();
+    expect(warnSpy).toHaveBeenCalled();
+  });
+
+  it("rejects GET /logout with 405 (CSRF: POST-only)", async () => {
+    const router = createRaccountRouter({ config: { ...CONFIG, fetchImpl: makeBackendMock() as unknown as typeof fetch }, onLogin: vi.fn() });
+    const response = await router.GET(new Request("https://app.example.com/api/raccount/logout"));
+    expect(response.status).toBe(405);
+  });
+});
+
+describe("POST /api/raccount/webhook", () => {
+  const BODY = JSON.stringify({
+    id: "01JZZTESTEVENTID000000000",
+    type: "user.updated",
+    occurred_at: "2026-09-05T08:21:04Z",
+    actor: { type: "system" },
+    data: { sub: "user-sub-1", name: "Ada", email: "ada@example.com" },
+    changed: ["name"],
+  });
+
+  function webhookHeaders(overrides: Record<string, string> = {}): Record<string, string> {
+    const timestamp = new Date(Date.now() - 5_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const signature = `sha256=${createHmac("sha256", WEBHOOK_SECRET).update(BODY, "utf8").digest("hex")}`;
+    return {
+      "content-type": "application/json",
+      "x-raccount-event-id": "01JZZTESTEVENTID000000000",
+      "x-raccount-delivery-id": "01JZZTESTDELIVERY00000000",
+      "x-raccount-event-type": "user.updated",
+      "x-raccount-timestamp": timestamp,
+      "x-raccount-signature": signature,
+      ...overrides,
+    };
+  }
+
+  function webhookRequest(headers: Record<string, string>, body: string = BODY): Request {
+    return new Request("https://app.example.com/api/raccount/webhook", { method: "POST", headers, body });
+  }
+
+  function makeWebhookRouter(handlers: {
+    onEvent?: Record<string, (event: never) => Promise<void> | void>;
+    isDuplicateEvent?: (eventId: string) => Promise<boolean> | boolean;
+    onUnknownEvent?: (event: never) => Promise<void> | void;
+  }) {
+    const onLogin = vi.fn();
+    const router = createRaccountRouter({
+      config: { ...CONFIG, fetchImpl: makeBackendMock() as unknown as typeof fetch },
+      onLogin,
+      webhook: { secrets: [WEBHOOK_SECRET] },
+      onEvent: handlers.onEvent as never,
+      onUnknownEvent: handlers.onUnknownEvent as never,
+      isDuplicateEvent: handlers.isDuplicateEvent,
+    });
+    return { router, onLogin };
+  }
+
+  it("verifies and dispatches to the typed handler, returning 200", async () => {
+    const onUpdated = vi.fn();
+    const { router } = makeWebhookRouter({ onEvent: { "user.updated": onUpdated } });
+    const response = await router.POST(webhookRequest(webhookHeaders()));
+    expect(response.status).toBe(200);
+    expect(onUpdated).toHaveBeenCalledOnce();
+    const event = onUpdated.mock.calls[0]![0] as { type: string; eventId: string; changed: string[]; data: { sub: string } };
+    expect(event.type).toBe("user.updated");
+    expect(event.eventId).toBe("01JZZTESTEVENTID000000000");
+    expect(event.changed).toEqual(["name"]);
+    expect(event.data.sub).toBe("user-sub-1");
+  });
+
+  it("answers 200 silently on an invalid signature without dispatching", async () => {
+    const onUpdated = vi.fn();
+    const { router } = makeWebhookRouter({ onEvent: { "user.updated": onUpdated } });
+    const response = await router.POST(
+      webhookRequest(webhookHeaders({ "x-raccount-signature": "sha256=" + "0".repeat(64) })),
+    );
+    expect(response.status).toBe(200);
+    expect(onUpdated).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalled();
+  });
+
+  it("answers 200 silently when the timestamp is stale", async () => {
+    const onUpdated = vi.fn();
+    const { router } = makeWebhookRouter({ onEvent: { "user.updated": onUpdated } });
+    const stale = new Date(Date.now() - 3_600_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const response = await router.POST(webhookRequest(webhookHeaders({ "x-raccount-timestamp": stale })));
+    expect(response.status).toBe(200);
+    expect(onUpdated).not.toHaveBeenCalled();
+  });
+
+  it("skips duplicate event ids (200, no dispatch)", async () => {
+    const onUpdated = vi.fn();
+    const isDuplicateEvent = vi.fn(async () => true);
+    const { router } = makeWebhookRouter({ onEvent: { "user.updated": onUpdated }, isDuplicateEvent });
+    const response = await router.POST(webhookRequest(webhookHeaders()));
+    expect(response.status).toBe(200);
+    expect(onUpdated).not.toHaveBeenCalled();
+    expect(isDuplicateEvent).toHaveBeenCalledWith("01JZZTESTEVENTID000000000");
+  });
+
+  it("returns 500 when a handler throws so the server retries", async () => {
+    const onUpdated = vi.fn(async () => {
+      throw new Error("db down");
+    });
+    const { router } = makeWebhookRouter({ onEvent: { "user.updated": onUpdated } });
+    const response = await router.POST(webhookRequest(webhookHeaders()));
+    expect(response.status).toBe(500);
+    expect(onUpdated).toHaveBeenCalledOnce();
+    expect(errorSpy).toHaveBeenCalled();
+  });
+
+  it("routes unknown event types to onUnknownEvent", async () => {
+    const unknownBody = JSON.stringify({ type: "webhook.test", data: { message: "hello" } });
+    const timestamp = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const signature = `sha256=${createHmac("sha256", WEBHOOK_SECRET).update(unknownBody, "utf8").digest("hex")}`;
+    const onUnknownEvent = vi.fn();
+    const { router } = makeWebhookRouter({ onUnknownEvent });
+    const response = await router.POST(
+      new Request("https://app.example.com/api/raccount/webhook", {
+        method: "POST",
+        headers: webhookHeaders({
+          "x-raccount-event-type": "webhook.test",
+          "x-raccount-timestamp": timestamp,
+          "x-raccount-signature": signature,
+        }),
+        body: unknownBody,
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(onUnknownEvent).toHaveBeenCalledOnce();
+    expect((onUnknownEvent.mock.calls[0]![0] as { type: string }).type).toBe("webhook.test");
+  });
+
+  it("answers 200 with no handler registered for the type", async () => {
+    const { router } = makeWebhookRouter({});
+    const response = await router.POST(webhookRequest(webhookHeaders()));
+    expect(response.status).toBe(200);
+  });
+
+  it("requires the event id header (200 silent when absent)", async () => {
+    const onUpdated = vi.fn();
+    const { router } = makeWebhookRouter({ onEvent: { "user.updated": onUpdated } });
+    const headers = webhookHeaders();
+    delete headers["x-raccount-event-id"];
+    const response = await router.POST(webhookRequest(headers));
+    expect(response.status).toBe(200);
+    expect(onUpdated).not.toHaveBeenCalled();
+  });
+
+  it("rejects GET /webhook with 405", async () => {
+    const { router } = makeWebhookRouter({});
+    const response = await router.GET(new Request("https://app.example.com/api/raccount/webhook"));
+    expect(response.status).toBe(405);
+  });
+});
+
+describe("routing", () => {
+  const router = createRaccountRouter({
+    config: { ...CONFIG, fetchImpl: makeBackendMock() as unknown as typeof fetch },
+    onLogin: vi.fn(),
+  });
+
+  it("returns 404 for unknown paths", async () => {
+    expect((await router.GET(new Request("https://app.example.com/api/other"))).status).toBe(404);
+    expect((await router.POST(new Request("https://app.example.com/api/other", { method: "POST" }))).status).toBe(404);
+  });
+
+  it("returns 405 for wrong methods", async () => {
+    expect((await router.POST(new Request("https://app.example.com/api/raccount/login", { method: "POST" }))).status).toBe(405);
+    expect((await router.POST(new Request("https://app.example.com/api/raccount/callback", { method: "POST" }))).status).toBe(405);
+    expect((await router.GET(new Request("https://app.example.com/api/raccount/logout"))).status).toBe(405);
+  });
+
+  it("honors custom paths", async () => {
+    const custom = createRaccountRouter({
+      config: { ...CONFIG, fetchImpl: makeBackendMock() as unknown as typeof fetch },
+      onLogin: vi.fn(),
+      paths: { login: "/auth/sso/login", callback: "/auth/sso/callback", logout: "/auth/sso/logout", webhook: "/auth/sso/webhook" },
+    });
+    const response = await custom.GET(new Request("https://app.example.com/auth/sso/login"));
+    expect(response.status).toBe(302);
+    expect((await custom.GET(new Request("https://app.example.com/api/raccount/login"))).status).toBe(404);
+  });
+});

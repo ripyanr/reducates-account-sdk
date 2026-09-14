@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+import { ConfigurationInvalidError } from "../src/client/errors";
+import { loadRaccountConfigFromEnv, resolveConfig } from "../src/config";
+
+const BASE = {
+  serverUrl: "https://account.example.com",
+  clientId: "client-id",
+  clientSecret: "client-secret",
+};
+
+describe("resolveConfig", () => {
+  it("resolves a minimal valid config with defaults", () => {
+    const config = resolveConfig(BASE);
+    expect(config.serverUrl).toBe("https://account.example.com");
+    expect(config.clientId).toBe("client-id");
+    expect(config.clientSecret).toBe("client-secret");
+    expect(config.scopes).toEqual(["profile", "email"]);
+    expect(config.allowInsecure).toBe(false);
+    expect(config.http).toEqual({ attempts: 3, backoffMs: 200, timeoutMs: 10_000 });
+    expect(config.paths.authorize).toBe("/oauth/authorize");
+    expect(config.paths.token).toBe("/oauth/token");
+    expect(config.paths.introspect).toBe("/oauth/introspect");
+    expect(config.paths.revoke).toBe("/oauth/revoke");
+    expect(config.paths.userinfo).toBe("/api/v1/userinfo");
+    expect(config.paths.ping).toBe("/api/v1/ping");
+    expect(config.paths.directory).toBe("/api/v1/directory/users");
+  });
+
+  it("strips a trailing slash from serverUrl", () => {
+    expect(resolveConfig({ ...BASE, serverUrl: "https://account.example.com/" }).serverUrl).toBe(
+      "https://account.example.com",
+    );
+  });
+
+  it("rejects a non-HTTPS server URL", () => {
+    expect(() => resolveConfig({ ...BASE, serverUrl: "http://account.example.com" })).toThrow(
+      ConfigurationInvalidError,
+    );
+  });
+
+  it("allows plain HTTP for loopback hosts when allowInsecure is set", () => {
+    expect(() =>
+      resolveConfig({ ...BASE, serverUrl: "http://localhost:8000", allowInsecure: true }),
+    ).not.toThrow();
+    expect(() =>
+      resolveConfig({ ...BASE, serverUrl: "http://127.0.0.1:8000", allowInsecure: true }),
+    ).not.toThrow();
+  });
+
+  it("rejects plain HTTP for non-loopback hosts even with allowInsecure", () => {
+    expect(() =>
+      resolveConfig({ ...BASE, serverUrl: "http://staging.example.com", allowInsecure: true }),
+    ).toThrow(/HTTPS/);
+  });
+
+  it("rejects allowInsecure loopback over https-less unusual hosts", () => {
+    expect(() =>
+      resolveConfig({ ...BASE, serverUrl: "http://[::1]:8000", allowInsecure: true }),
+    ).not.toThrow();
+    expect(() =>
+      resolveConfig({ ...BASE, serverUrl: "http://192.168.1.10:8000", allowInsecure: true }),
+    ).toThrow(/HTTPS/);
+  });
+
+  it("rejects an unparseable or empty serverUrl", () => {
+    expect(() => resolveConfig({ ...BASE, serverUrl: "" })).toThrow(ConfigurationInvalidError);
+    expect(() => resolveConfig({ ...BASE, serverUrl: "not a url" })).toThrow(
+      ConfigurationInvalidError,
+    );
+  });
+
+  it("rejects missing clientId / clientSecret with actionable messages", () => {
+    expect(() => resolveConfig({ ...BASE, clientId: "" })).toThrow(/clientId/);
+    expect(() => resolveConfig({ ...BASE, clientSecret: "" })).toThrow(/clientSecret/);
+  });
+
+  it("floors attempts at 1", () => {
+    expect(resolveConfig({ ...BASE, http: { attempts: 0 } }).http.attempts).toBe(1);
+  });
+});
+
+describe("loadRaccountConfigFromEnv", () => {
+  const FULL_ENV = {
+    RACCOUNT_SSO_SERVER_URL: "https://account.example.com",
+    RACCOUNT_SSO_CLIENT_ID: "client-id",
+    RACCOUNT_SSO_CLIENT_SECRET: "client-secret",
+    RACCOUNT_SSO_REDIRECT_URI: "https://app.example.com/api/raccount/callback",
+    RACCOUNT_SSO_WEBHOOK_SECRET: "whsec",
+  };
+
+  it("reads the required variables", () => {
+    const options = loadRaccountConfigFromEnv(FULL_ENV);
+    expect(options.serverUrl).toBe("https://account.example.com");
+    expect(options.clientId).toBe("client-id");
+    expect(options.clientSecret).toBe("client-secret");
+    expect(options.redirectUri).toBe("https://app.example.com/api/raccount/callback");
+    expect(() => resolveConfig(options)).not.toThrow();
+  });
+
+  it("lists every missing variable in a single error", () => {
+    expect(() => loadRaccountConfigFromEnv({})).toThrow(/RACCOUNT_SSO_SERVER_URL/);
+    try {
+      loadRaccountConfigFromEnv({});
+      expect.unreachable("should have thrown");
+    } catch (error) {
+      const message = (error as Error).message;
+      expect(message).toContain("RACCOUNT_SSO_SERVER_URL");
+      expect(message).toContain("RACCOUNT_SSO_CLIENT_ID");
+      expect(message).toContain("RACCOUNT_SSO_CLIENT_SECRET");
+    }
+  });
+
+  it("parses allowInsecure flags and optional scopes", () => {
+    const options = loadRaccountConfigFromEnv({
+      ...FULL_ENV,
+      RACCOUNT_SSO_SERVER_URL: "http://localhost:8000",
+      RACCOUNT_SSO_ALLOW_INSECURE: "true",
+      RACCOUNT_SSO_SCOPES: "profile email sync:read",
+      RACCOUNT_SSO_PROMPT: "login",
+    });
+    expect(options.allowInsecure).toBe(true);
+    expect(options.scopes).toEqual(["profile", "email", "sync:read"]);
+    expect(options.prompt).toBe("login");
+    expect(
+      loadRaccountConfigFromEnv({ ...FULL_ENV, RACCOUNT_SSO_ALLOW_INSECURE: "1" }).allowInsecure,
+    ).toBe(true);
+    expect(
+      loadRaccountConfigFromEnv({ ...FULL_ENV, RACCOUNT_SSO_ALLOW_INSECURE: "0" }).allowInsecure,
+    ).toBe(false);
+  });
+
+  it("reads process.env when no env argument is given", () => {
+    process.env.RACCOUNT_SSO_SERVER_URL = "https://env.example.com";
+    process.env.RACCOUNT_SSO_CLIENT_ID = "env-client";
+    process.env.RACCOUNT_SSO_CLIENT_SECRET = "env-secret";
+    try {
+      expect(loadRaccountConfigFromEnv().serverUrl).toBe("https://env.example.com");
+    } finally {
+      delete process.env.RACCOUNT_SSO_SERVER_URL;
+      delete process.env.RACCOUNT_SSO_CLIENT_ID;
+      delete process.env.RACCOUNT_SSO_CLIENT_SECRET;
+    }
+  });
+});

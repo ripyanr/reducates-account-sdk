@@ -1,0 +1,57 @@
+{
+  "name": "raccount-sso",
+  "version": "0.1.0",
+  "description": "Node.js/TypeScript SDK for RAccount SSO — OAuth 2.0 authorization code + PKCE client, webhook verifier, and Next.js App Router route handlers.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Yanwar Sarip",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ripyanr/raccount-sso.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ripyanr/raccount-sso/issues"
+  },
+  "homepage": "https://github.com/ripyanr/raccount-sso#readme",
+  "keywords": [
+    "raccount",
+    "sso",
+    "oauth2",
+    "pkce",
+    "webhooks",
+    "nextjs",
+    "edge"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./next": {
+      "types": "./dist/next.d.ts",
+      "import": "./dist/next.js",
+      "require": "./dist/next.cjs"
+    }
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.0",
+    "vitest": "^4.0.0"
+  }
+}

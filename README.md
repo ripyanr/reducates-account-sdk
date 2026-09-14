@@ -1,0 +1,323 @@
+# raccount-sso
+
+Node.js/TypeScript SDK for **RAccount SSO** — OAuth 2.0 authorization-code + PKCE client,
+webhook verifier, and ready-made Next.js App Router route handlers.
+
+- **Zero runtime dependencies** — uses only the global `fetch` and Web Crypto APIs, so it runs on Node.js 20+, Bun, and Edge runtimes.
+- **Pure OAuth 2.0, not OIDC** — identity comes from `/api/v1/userinfo`; tokens are validated with `/oauth/introspect`.
+- Behavioral parity with the PHP SDK ([`raccount/laravel-sso`](https://github.com/raccount/laravel-sso)).
+
+```bash
+pnpm add raccount-sso   # or npm install raccount-sso / bun add raccount-sso
+```
+
+| Subpath | What you get |
+|---|---|
+| `raccount-sso` | `createRaccountClient`, PKCE helpers, webhook verifier/parser, config + env loader, typed errors |
+| `raccount-sso/next` | `createRaccountRouter` (login / callback / logout / webhook route handlers), flow-cookie helpers, `SealedCookieSession` |
+
+---
+
+## Quickstart (standalone Next.js)
+
+**1. Set environment variables** (see the [table](#environment-variables) below):
+
+```bash
+RACCOUNT_SSO_SERVER_URL=https://account.example.com
+RACCOUNT_SSO_CLIENT_ID=...
+RACCOUNT_SSO_CLIENT_SECRET=...
+RACCOUNT_SSO_REDIRECT_URI=https://your-app.example.com/api/raccount/callback
+RACCOUNT_SSO_WEBHOOK_SECRET=...            # only if you receive webhooks
+RACCOUNT_SSO_WEBHOOK_SECRET_PREVIOUS=...   # only during secret rotation
+RACCOUNT_SSO_SESSION_SECRET=...            # only if you use SealedCookieSession (≥32 bytes)
+```
+
+**2. Create the catch-all route** at `src/app/api/raccount/[...raccount]/route.ts`:
+
+```ts
+import { loadRaccountConfigFromEnv } from "raccount-sso";
+import { createRaccountRouter, SealedCookieSession } from "raccount-sso/next";
+
+const session = new SealedCookieSession({
+  cookieName: "app_session",
+  secrets: [process.env.RACCOUNT_SSO_SESSION_SECRET!],
+});
+
+const router = createRaccountRouter({
+  config: loadRaccountConfigFromEnv(),
+  onLogin: async ({ userinfo, tokens, request }) => {
+    const envelope = await session.seal(JSON.stringify({ sub: userinfo.sub, at: tokens.accessToken }));
+    return new Response(null, { headers: { "set-cookie": `app_session=${envelope}; Path=/; HttpOnly; SameSite=Lax` } });
+  },
+  onLogout: async (request) => {
+    return new Response(null, { headers: { "set-cookie": "app_session=; Path=/; Max-Age=0" } });
+  },
+  onGetTokens: async () => null, // read your session store here to revoke tokens
+  webhook: { secrets: process.env.RACCOUNT_SSO_WEBHOOK_SECRET ? [process.env.RACCOUNT_SSO_WEBHOOK_SECRET] : [] },
+});
+
+export const GET = router.GET;
+export const POST = router.POST;
+```
+
+**3. Point a "Sign in" link** at `/api/raccount/login?next=/dashboard`. Done — logout is `POST /api/raccount/logout`, webhooks arrive at `POST /api/raccount/webhook`.
+
+The SDK never manages your application session: `onLogin({ userinfo, tokens, request })` decides what a "session" is. It may return a `Response` whose `Set-Cookie` headers are merged into the login redirect.
+
+---
+
+## Recipe: Better Auth 1.7+ (e.g. Evman)
+
+If your app already uses [Better Auth](https://better-auth.com), let it own the interactive flow via the `genericOAuth` plugin — this SDK then powers webhooks and utility access. Verified against better-auth **1.7.2**.
+
+**Server** (`src/core/auth/server.ts`):
+
+```ts
+import { betterAuth } from "better-auth";
+import { genericOAuth } from "better-auth/plugins";
+
+export const auth = betterAuth({
+  account: {
+    encryptOAuthTokens: true, // encrypt stored OAuth tokens (AES-256-GCM)
+    accountLinking: { trustedProviders: ["raccount"] }, // auto-link on verified email
+  },
+  plugins: [
+    genericOAuth({
+      config: [{
+        providerId: "raccount",
+        clientId: env.RACCOUNT_SSO_CLIENT_ID,
+        clientSecret: env.RACCOUNT_SSO_CLIENT_SECRET,
+        authorizationUrl: `${env.RACCOUNT_SSO_SERVER_URL}/oauth/authorize`,
+        tokenUrl: `${env.RACCOUNT_SSO_SERVER_URL}/oauth/token`,
+        userInfoUrl: `${env.RACCOUNT_SSO_SERVER_URL}/api/v1/userinfo`,
+        scopes: ["profile", "email"],
+        authentication: "basic", // HTTP Basic client auth
+        // pkce: true is the default; prompt: "login" is available if needed
+      }],
+    }),
+  ],
+});
+```
+
+**Client** — no client plugin needed in 1.7 (`genericOAuth` reuses the core social endpoints):
+
+```ts
+await authClient.signIn.social({ provider: "raccount", callbackURL: "/dashboard" });
+```
+
+**Register the callback URL in the RAccount admin panel (exact match):**
+
+```
+https://your-app.example.com/api/auth/callback/raccount
+```
+
+`trustedProviders: ["raccount"]` lets Better Auth link a RAccount identity to an existing local account when the RAccount email is verified (parity with the PHP SDK's `require_verified_email` + `auto_link_verified_email`). Remove it if you want explicit linking only.
+
+### Better Auth webhook handler
+
+Keep using this SDK for the webhook route (raw body + HMAC + dedup). Map events onto your `account` / `user` tables:
+
+```ts
+import { createRaccountRouter } from "raccount-sso/next";
+import { getRedisConnection } from "@/core/cache/redis";
+import { db } from "@/core/db";
+import { account, authSession, user } from "@/core/db/schema/identity";
+
+const router = createRaccountRouter({
+  config: loadRaccountConfigFromEnv(),
+  onLogin: async () => {}, // Better Auth owns the interactive flow
+  webhook: {
+    secrets: [env.RACCOUNT_SSO_WEBHOOK_SECRET, env.RACCOUNT_SSO_WEBHOOK_SECRET_PREVIOUS].filter(Boolean),
+  },
+  isDuplicateEvent: async (eventId) => {
+    const redis = getRedisConnection();
+    // keep the key longer than the server's 6 h retry horizon
+    const claimed = await redis.set(`raccount:webhook:${eventId}`, "1", "EX", 7 * 24 * 3600, "NX");
+    return claimed !== "OK"; // already seen → duplicate
+  },
+  onEvent: {
+    "user.signed_out": async ({ data }) => {
+      // Back-channel logout: end local sessions for this RAccount subject.
+      const rows = await db.select().from(account)
+        .where(and(eq(account.providerId, "raccount"), eq(account.accountId, data.sub ?? "")));
+      for (const row of rows) await db.delete(authSession).where(eq(authSession.userId, row.userId));
+    },
+    "user.suspended": async ({ data }) => {
+      const rows = await db.select().from(account)
+        .where(and(eq(account.providerId, "raccount"), eq(account.accountId, data.sub ?? "")));
+      for (const row of rows) await db.update(user).set({ isActive: false }).where(eq(user.id, row.userId));
+    },
+    "user.deleted": async ({ data }) => {
+      const rows = await db.select().from(account)
+        .where(and(eq(account.providerId, "raccount"), eq(account.accountId, data.sub ?? "")));
+      for (const row of rows) await db.update(user).set({ isActive: false }).where(eq(user.id, row.userId));
+    },
+    "user.updated": async ({ data }) => { /* refresh your user snapshot (name/email/picture) */ },
+    "user.reactivated": async ({ data }) => { /* set isActive = true + refresh snapshot */ },
+    "user.created": async ({ data }) => { /* optional: pre-provision a shadow user */ },
+  },
+});
+export const POST = router.POST;
+```
+
+> A throwing handler answers **500** so RAccount retries (at-least-once delivery: 30 s, 2 m, 10 m, 1 h, 3 h, 6 h). Always dedup on `X-RAccount-Event-Id` — retries reuse the same event id with a new delivery id.
+
+---
+
+## The client
+
+```ts
+import { createRaccountClient, loadRaccountConfigFromEnv } from "raccount-sso";
+
+const client = createRaccountClient({ ...loadRaccountConfigFromEnv(), redirectUri: "https://app.example.com/api/raccount/callback" });
+
+await client.ping();                       // { status: "ok" }
+const url = client.authorizationUrl({ state, codeChallenge }); // pure string builder
+const tokens = await client.exchangeCode(code, verifier);      // authorization_code + PKCE
+const pair = await client.refresh(tokens.refreshToken!);       // rotated refresh token
+const info = await client.userinfo(pair.accessToken);          // scope-filtered claims
+const m2m = await client.clientCredentialsToken("sync:read");  // machine token for directory
+const page = await client.directoryPage(m2m.accessToken, { updatedSince: since, limit: 200 });
+const intro = await client.introspect(someToken);
+const revoked = await client.revoke(refreshToken);             // false on 400/401, never throws
+```
+
+Transport behavior (PHP-SDK parity): connection errors and 5xx are retried up to 3 attempts with `200 ms × attempt + 0–50 ms` jitter; **4xx is never retried**; 429 throws `RateLimitedError` (with `retryAfterMs` from a numeric `Retry-After`) without retrying. The token and introspection endpoints map HTTP 400/401 + `error: "invalid_grant"` to `InvalidGrantError`, other errors to `TokenExchangeFailedError`.
+
+### Errors
+
+| Error | When | What your app should do |
+|---|---|---|
+| `ConfigurationInvalidError` | Missing/invalid options, non-HTTPS URL (outside dev loopback), bad directory `limit` | Fix configuration; thrown before any network call |
+| `RequestFailedError` | Connection errors / 5xx after 3 attempts (`.status`, `.requestId` available) | Show a generic error; safe to retry later |
+| `RateLimitedError` | HTTP 429 (`.retryAfterMs` when `Retry-After` is numeric) | Back off at least `retryAfterMs`; never auto-retry in-process |
+| `InvalidGrantError` | Token family revoked: rotated/replayed refresh token, expired code (subclass of `TokenExchangeFailedError`) | **Log the user out and send them to login. Do not retry** — the grant is dead |
+| `TokenExchangeFailedError` | 400/401 from the token/introspection endpoint (`.errorCode`, `.errorDescription`) | Check `errorCode` (`invalid_client` → credentials, `invalid_request` → bug); do not retry |
+| `UserInfoFailedError` | 401/403 from userinfo (`.status`) | Access token expired or scope missing → refresh or re-auth |
+
+## PKCE helpers
+
+```ts
+import { createPkceChallengePair, createState } from "raccount-sso";
+
+const { verifier, challenge } = await createPkceChallengePair(); // S256, RFC 7636
+const state = createState();                                     // 64 hex chars
+```
+
+`timingSafeEqual(a, b)` is also exported (XOR loop over `Uint8Array`, Edge-safe, no `node:crypto`).
+
+## Webhooks
+
+Verify deliveries with the raw request body read **before** any parsing:
+
+```ts
+import { verifyRaccountWebhook } from "raccount-sso";
+
+const result = await verifyRaccountWebhook({
+  rawBody: await request.text(),        // exact bytes that were signed
+  headers: request.headers,
+  secrets: [current, previous],         // rotation-safe: any secret may match
+  toleranceSec: 300,                    // default ±300 s on X-RAccount-Timestamp
+});
+if (!result.ok) { /* result.reason: missing/malformed-signature, signature-mismatch, missing/bad/stale-timestamp */ }
+```
+
+| Header | Meaning |
+|---|---|
+| `X-RAccount-Event-Id` | ULID idempotency key — same across retries; dedup on it |
+| `X-RAccount-Delivery-Id` | Unique per delivery attempt series |
+| `X-RAccount-Event-Type` | `user.created / user.updated / user.suspended / user.reactivated / user.deleted / user.signed_out` |
+| `X-RAccount-Timestamp` | ISO-8601 instant, must be within ±300 s |
+| `X-RAccount-Signature` | `sha256=<hex>` HMAC-SHA256 of the raw body with the endpoint secret |
+
+`user.suspended` carries a `data.reason` code (`admin_action` | `policy_violation`); `user.deleted` carries no PII; `user.signed_out` is a back-channel logout (end the local session for `data.sub` — tokens are **not** revoked). Unknown event types pass through as `UnknownWebhookEvent`, so new server-side events never crash handlers.
+
+The router's webhook route already implements the recommended policy: invalid signature / stale timestamp / duplicate → **200 with an empty body** (silent, no retry storm); handler threw → **500** (retry).
+
+## `createRaccountRouter` reference
+
+```ts
+import { createRaccountRouter } from "raccount-sso/next";
+
+const router = createRaccountRouter({
+  config,                    // RaccountSsoOptions (required)
+  onLogin,                   // (required) build your session; may return a Response whose Set-Cookie is merged
+  onLogout?,                 // tear the session down during POST /logout
+  onGetTokens?,              // return tokens so logout can revoke them server-side (best-effort)
+  onEvent?,                  // per-event-type handlers (typed)
+  onUnknownEvent?,           // catch-all for unknown types
+  isDuplicateEvent?,         // async dedup check on X-RAccount-Event-Id (Redis/DB)
+  redirects: { afterLogin = "/", afterLogout = "/", onError = "/login?error=sso" },
+  cookies: { secure?, sameSite?, domain? },   // secure defaults to the request scheme
+  webhook: { secrets, toleranceSec? },        // required for the webhook route
+  paths: { login, callback, logout, webhook },// defaults /api/raccount/{login,callback,logout,webhook}
+});
+```
+
+Security properties (all covered by the test suite):
+
+- **State**: 32 random bytes (64 hex), single-use — the cookie is cleared the moment the callback reads it — compared in constant time, TTL 600 s.
+- **PKCE S256 always**; verifier never leaves the server (httpOnly cookie, never a query parameter).
+- **Cookies**: `HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS, `Max-Age=600`, scoped to the route prefix. Tokens are never placed in JS-readable cookies.
+- **Open-redirect protection**: `?next=` accepts only relative paths (`/…`, never `//` or `\`) or same-origin absolute URLs; everything else falls back to `afterLogin`.
+- **`redirect_uri` comes only from server-side config** — never from a query parameter or cookie.
+- **Logout is POST-only** (CSRF) and revokes refresh + access tokens best-effort before clearing your session.
+- **`./next` is server-only**: never import it from a client component and never read config from `NEXT_PUBLIC_RACCOUNT_*` variables — those are exposed to the browser.
+
+## `SealedCookieSession`
+
+Optional AES-256-GCM sealed-value helper (Web Crypto) for apps without a framework auth layer. Envelope `r1.<kid>.<iv>.<ct>`: versioned, fresh IV per seal, AAD-bound to the cookie name, key = SHA-256(secret ≥ 32 bytes), multi-secret rotation. `unseal()` returns `null` for anything tampered or foreign — it never throws.
+
+## Environment variables
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `RACCOUNT_SSO_SERVER_URL` | yes | RAccount base URL. Must be HTTPS (`http://` only for loopback hosts with `_ALLOW_INSECURE`) |
+| `RACCOUNT_SSO_CLIENT_ID` | yes | OAuth client id |
+| `RACCOUNT_SSO_CLIENT_SECRET` | yes | OAuth client secret |
+| `RACCOUNT_SSO_REDIRECT_URI` | for login flow | Must exactly match the URI registered in RAccount |
+| `RACCOUNT_SSO_WEBHOOK_SECRET` | for webhooks | Current endpoint secret |
+| `RACCOUNT_SSO_WEBHOOK_SECRET_PREVIOUS` | rotation only | Previous secret, accepted until rotation completes |
+| `RACCOUNT_SSO_ALLOW_INSECURE` | no, dev only | `1`/`true` — allow `http://` to loopback hosts |
+| `RACCOUNT_SSO_SCOPES` | no | Space-separated; default `profile email` |
+| `RACCOUNT_SSO_PROMPT` | no | `prompt` parameter for `/oauth/authorize` |
+| `RACCOUNT_SSO_SESSION_SECRET` | only with `SealedCookieSession` | ≥32-byte random string |
+
+## RAccount admin checklist
+
+Before the SDK can talk to your RAccount server, an operator must:
+
+1. **Register an OAuth client** (confidential) — note the client id/secret (64 hex chars each).
+2. **Register the redirect URI exactly**: `https://your-app.example.com/api/raccount/callback` (or `/api/auth/callback/raccount` for the Better Auth recipe). Redirect URIs are exact-match, HTTPS-only in production.
+3. **Assign scopes**: `profile`, `email` for login; `sync:read` additionally for directory access.
+4. **Register the webhook endpoint** `https://your-app.example.com/api/raccount/webhook` with a strong secret, subscribe to the `user.*` events you handle, and use secret **rotation** (current + previous) when changing it.
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| `RateLimitedError` | More than 60 token requests/min per client or 60 API calls/min per token | Back off `retryAfterMs`; cache M2M tokens until near expiry |
+| `InvalidGrantError` on refresh | Refresh token was already rotated (reuse revokes the whole family) or revoked | Log the user out and restart login — never retry |
+| `TokenExchangeFailedError` `invalid_client` | Wrong client id/secret | Compare `RACCOUNT_SSO_CLIENT_ID/SECRET` with the admin panel |
+| Webhook `signature-mismatch` | Endpoint secret out of sync, or the body was re-encoded before verifying | Verify against the **raw** body; check rotation env vars |
+| Webhook `stale-timestamp` | Clock skew > 300 s, or genuine replay | Sync NTP; rely on event-id dedup as the authoritative replay guard |
+| Login returns to `onError` instantly | State cookie missing (blocked?) or `redirect_uri` mismatch | Ensure cookies are sent; the redirect URI must match the registered one exactly |
+| `ConfigurationInvalidError: … must use HTTPS` | Plain-HTTP server URL in production | Use HTTPS, or `RACCOUNT_SSO_ALLOW_INSECURE=1` with a loopback host in dev only |
+
+## Directory sync (client only)
+
+Cursor-paginated, ordered by `updated_at` ascending; walk until `nextCursor === null`. Users deleted on the server never appear in the feed — deletions arrive only as `user.deleted` webhooks. Overlap your `updatedSince` windows; gaps lose records.
+
+```ts
+const m2m = await client.clientCredentialsToken("sync:read");
+let cursor: string | undefined;
+do {
+  const page = await client.directoryPage(m2m.accessToken, { cursor, updatedSince, limit: 200 });
+  await syncUsers(page.data);
+  cursor = page.nextCursor ?? undefined;
+} while (cursor);
+```
+
+## License
+
+[MIT](./LICENSE)
