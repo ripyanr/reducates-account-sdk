@@ -1,6 +1,6 @@
 import { ConfigurationInvalidError } from "./client/errors";
 
-/** Canonical RAccount endpoint paths. Override only if your server is proxied under a different prefix. */
+/** Canonical Reducates Account endpoint paths. Override only if your server is proxied under a different prefix. */
 export interface EndpointPaths {
   authorize: string;
   token: string;
@@ -30,7 +30,7 @@ export interface HttpOptions {
 
 /** Options accepted by `createRaccountClient` / `createRaccountRouter`. */
 export interface RaccountSsoOptions {
-  /** Base URL of the RAccount server, e.g. `https://account.example.com`. Must be HTTPS. */
+  /** Base URL of the Reducates Account server, e.g. `https://account.example.com`. Must be HTTPS. */
   serverUrl: string;
   clientId: string;
   clientSecret: string;
@@ -123,46 +123,44 @@ export function resolveConfig(options: RaccountSsoOptions): ResolvedConfig {
 }
 
 /**
- * Builds SDK options from `RACCOUNT_SSO_*` environment variables.
+ * Builds SDK options from `REDUCATES_ACCOUNT_SSO_*` environment variables with legacy fallback.
  * Throws a single `ConfigurationInvalidError` listing every missing variable.
  *
  * | Variable | Required | Notes |
  * |---|---|---|
- * | `RACCOUNT_SSO_SERVER_URL` | yes | HTTPS (or loopback HTTP in dev) |
- * | `RACCOUNT_SSO_CLIENT_ID` | yes | |
- * | `RACCOUNT_SSO_CLIENT_SECRET` | yes | |
- * | `RACCOUNT_SSO_REDIRECT_URI` | no | needed for the login flow |
- * | `RACCOUNT_SSO_ALLOW_INSECURE` | no | `1`/`true`, dev only, loopback only |
- * | `RACCOUNT_SSO_SCOPES` | no | space-separated |
- * | `RACCOUNT_SSO_PROMPT` | no | forwarded to `/oauth/authorize` |
+ * | `REDUCATES_ACCOUNT_SSO_SERVER_URL` | yes | HTTPS (or loopback HTTP in dev) |
+ * | `REDUCATES_ACCOUNT_SSO_CLIENT_ID` | yes | |
+ * | `REDUCATES_ACCOUNT_SSO_CLIENT_SECRET` | yes | |
+ * | `REDUCATES_ACCOUNT_SSO_REDIRECT_URI` | no | needed for the login flow |
+ * | `REDUCATES_ACCOUNT_SSO_ALLOW_INSECURE` | no | `1`/`true`, dev only, loopback only |
+ * | `REDUCATES_ACCOUNT_SSO_SCOPES` | no | space-separated |
+ * | `REDUCATES_ACCOUNT_SSO_PROMPT` | no | forwarded to `/oauth/authorize` |
  */
 export function loadRaccountConfigFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): RaccountSsoOptions {
-  const required: Array<[string, string]> = [
-    ["RACCOUNT_SSO_SERVER_URL", "serverUrl"],
-    ["RACCOUNT_SSO_CLIENT_ID", "clientId"],
-    ["RACCOUNT_SSO_CLIENT_SECRET", "clientSecret"],
-  ];
-
-  const missing = required.filter(([key]) => !env[key] || env[key]!.trim() === "");
+  const get = (suffix: string) => env[`REDUCATES_ACCOUNT_SSO_${suffix}`] ?? env[`RACCOUNT_SSO_${suffix}`];
+  const missing = ["SERVER_URL", "CLIENT_ID", "CLIENT_SECRET"]
+    .filter((suffix) => !get(suffix)?.trim())
+    .map((suffix) => `REDUCATES_ACCOUNT_SSO_${suffix}`);
   if (missing.length > 0) {
     throw new ConfigurationInvalidError(
-      `Missing required environment variable(s): ${missing.map(([key]) => key).join(", ")}. ` +
+      `Missing required environment variable(s): ${missing.join(", ")}. ` +
         "Set them in your environment (see the README's environment variable table).",
     );
   }
 
-  const scopes = env.RACCOUNT_SSO_SCOPES?.trim();
-  const allowInsecure = env.RACCOUNT_SSO_ALLOW_INSECURE === "1" || env.RACCOUNT_SSO_ALLOW_INSECURE === "true";
+  const scopes = get("SCOPES")?.trim();
+  const insecure = get("ALLOW_INSECURE");
+  const allowInsecure = insecure === "1" || insecure === "true";
 
   return {
-    serverUrl: env.RACCOUNT_SSO_SERVER_URL!,
-    clientId: env.RACCOUNT_SSO_CLIENT_ID!,
-    clientSecret: env.RACCOUNT_SSO_CLIENT_SECRET!,
-    redirectUri: env.RACCOUNT_SSO_REDIRECT_URI || undefined,
+    serverUrl: get("SERVER_URL")!,
+    clientId: get("CLIENT_ID")!,
+    clientSecret: get("CLIENT_SECRET")!,
+    redirectUri: get("REDIRECT_URI") || undefined,
     scopes: scopes ? scopes.split(/\s+/) : undefined,
-    prompt: env.RACCOUNT_SSO_PROMPT || undefined,
+    prompt: get("PROMPT") || undefined,
     allowInsecure,
   };
 }

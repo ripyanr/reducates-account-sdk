@@ -1,7 +1,7 @@
 {
-  "name": "raccount-sso",
-  "version": "0.1.0",
-  "description": "Node.js/TypeScript SDK for RAccount SSO — OAuth 2.0 authorization code + PKCE client, webhook verifier, and Next.js App Router route handlers.",
+  "name": "reducates-account-sso",
+  "version": "0.2.0",
+  "description": "Node.js/TypeScript SDK for Reducates Account SSO — OAuth 2.0 authorization code + PKCE client, webhook verifier, and Next.js App Router route handlers.",
   "type": "module",
   "license": "MIT",
   "author": "Yanwar Sarip",

@@ -97,16 +97,28 @@ describe("loadRaccountConfigFromEnv", () => {
     expect(() => resolveConfig(options)).not.toThrow();
   });
 
+  it("uses the current keys before legacy keys", () => {
+    const options = loadRaccountConfigFromEnv({
+      ...FULL_ENV,
+      REDUCATES_ACCOUNT_SSO_CLIENT_ID: "new-client",
+      REDUCATES_ACCOUNT_SSO_PROMPT: "",
+      RACCOUNT_SSO_PROMPT: "login",
+    });
+    expect(options.clientId).toBe("new-client");
+    expect(options.clientSecret).toBe("client-secret");
+    expect(options.prompt).toBeUndefined();
+  });
+
   it("lists every missing variable in a single error", () => {
-    expect(() => loadRaccountConfigFromEnv({})).toThrow(/RACCOUNT_SSO_SERVER_URL/);
+    expect(() => loadRaccountConfigFromEnv({})).toThrow(/REDUCATES_ACCOUNT_SSO_SERVER_URL/);
     try {
       loadRaccountConfigFromEnv({});
       expect.unreachable("should have thrown");
     } catch (error) {
       const message = (error as Error).message;
-      expect(message).toContain("RACCOUNT_SSO_SERVER_URL");
-      expect(message).toContain("RACCOUNT_SSO_CLIENT_ID");
-      expect(message).toContain("RACCOUNT_SSO_CLIENT_SECRET");
+      expect(message).toContain("REDUCATES_ACCOUNT_SSO_SERVER_URL");
+      expect(message).toContain("REDUCATES_ACCOUNT_SSO_CLIENT_ID");
+      expect(message).toContain("REDUCATES_ACCOUNT_SSO_CLIENT_SECRET");
     }
   });
 

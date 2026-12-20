@@ -1,6 +1,6 @@
-import { headerValue, type HeaderSource } from "./headers";
+import { accountWebhookHeader, type HeaderSource } from "./headers";
 
-/** Every event type RAccount can deliver to a subscribed webhook endpoint. */
+/** Every event type Reducates Account can deliver to a subscribed webhook endpoint. */
 export type RaccountEventType =
   | "user.created"
   | "user.updated"
@@ -108,7 +108,7 @@ export function parseRaccountWebhook(rawBody: string, headers: HeaderSource): We
   if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
   const record = body as Record<string, unknown>;
 
-  const headerType = headerValue(headers, "x-raccount-event-type");
+  const headerType = accountWebhookHeader(headers, "event-type");
   const type = headerType ?? str(record.type) ?? "";
 
   const actorRecord =
@@ -121,8 +121,8 @@ export function parseRaccountWebhook(rawBody: string, headers: HeaderSource): We
       : {};
 
   const base: WebhookEventBase = {
-    eventId: headerValue(headers, "x-raccount-event-id") ?? "",
-    deliveryId: headerValue(headers, "x-raccount-delivery-id"),
+    eventId: accountWebhookHeader(headers, "event-id") ?? "",
+    deliveryId: accountWebhookHeader(headers, "delivery-id"),
     occurredAt: str(record.occurred_at) ?? null,
     actor: {
       ...(str(actorRecord.type) !== undefined ? { type: str(actorRecord.type) } : {}),

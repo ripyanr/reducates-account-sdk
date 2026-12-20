@@ -29,7 +29,7 @@ export interface DirectoryPageParams {
 }
 
 /**
- * Framework-agnostic RAccount client. Every method is async and throws a typed
+ * Framework-agnostic Reducates Account client. Every method is async and throws a typed
  * `RaccountError` subtype — see `src/client/errors.ts` for the full mapping.
  */
 export interface RaccountClient {
@@ -79,7 +79,7 @@ async function readJson(response: Response): Promise<Record<string, unknown> | n
 }
 
 /**
- * Creates an RAccount API client. Accepts raw options (validated immediately, so
+ * Creates an Reducates Account API client. Accepts raw options (validated immediately, so
  * configuration mistakes surface before the first request) or a pre-resolved config.
  */
 export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfig): RaccountClient {
@@ -107,11 +107,11 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
         }
         const reason = error instanceof Error ? error.message : String(error);
         console.warn(`raccount-sso: ${context} could not reach the server (${reason}).`);
-        throw new RequestFailedError(`Could not reach the RAccount server: ${reason}`);
+        throw new RequestFailedError(`Could not reach the Reducates Account server: ${reason}`);
       }
 
       if (response.status === 429) {
-        throw new RateLimitedError("RAccount rate limited the request; back off before retrying.", {
+        throw new RateLimitedError("Reducates Account rate limited the request; back off before retrying.", {
           retryAfterMs: parseRetryAfterMs(response.headers.get("retry-after")),
           requestId: response.headers.get("x-request-id") ?? undefined,
         });
@@ -126,7 +126,7 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
         console.warn(
           `raccount-sso: ${context} failed (HTTP ${response.status}, request id ${requestId ?? "n/a"}).`,
         );
-        throw new RequestFailedError(`RAccount server error (HTTP ${response.status}).`, {
+        throw new RequestFailedError(`Reducates Account server error (HTTP ${response.status}).`, {
           status: response.status,
           requestId: requestId ?? undefined,
         });
@@ -135,7 +135,7 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
       return response;
     }
 
-    throw new RequestFailedError(`Could not reach the RAccount server: ${serverUrl}`);
+    throw new RequestFailedError(`Could not reach the Reducates Account server: ${serverUrl}`);
   }
 
   /** RFC 6749 error mapping for the token and introspection endpoints. */
@@ -169,7 +169,7 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
     const body = await readJson(response);
     assertOAuthResponse(response, body);
     if (!response.ok) {
-      throw new RequestFailedError(`RAccount token endpoint error (HTTP ${response.status}).`, {
+      throw new RequestFailedError(`Reducates Account token endpoint error (HTTP ${response.status}).`, {
         status: response.status,
         requestId: response.headers.get("x-request-id") ?? undefined,
       });
@@ -190,7 +190,7 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
       const response = await send(paths.ping, { method: "GET", headers: { accept: "application/json" } }, "ping");
       const body = await readJson(response);
       if (response.status !== 200 || body?.status !== "ok") {
-        throw new RequestFailedError(`RAccount ping failed (HTTP ${response.status}).`, {
+        throw new RequestFailedError(`Reducates Account ping failed (HTTP ${response.status}).`, {
           status: response.status,
           requestId: response.headers.get("x-request-id") ?? undefined,
         });
@@ -252,7 +252,7 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
       const body = await readJson(response);
       assertOAuthResponse(response, body);
       if (!response.ok) {
-        throw new RequestFailedError(`RAccount introspection error (HTTP ${response.status}).`, {
+        throw new RequestFailedError(`Reducates Account introspection error (HTTP ${response.status}).`, {
           status: response.status,
           requestId: response.headers.get("x-request-id") ?? undefined,
         });
@@ -286,7 +286,7 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
         throw new UserInfoFailedError(detail, response.status);
       }
       if (!response.ok) {
-        throw new RequestFailedError(`RAccount userinfo request failed (HTTP ${response.status}).`, {
+        throw new RequestFailedError(`Reducates Account userinfo request failed (HTTP ${response.status}).`, {
           status: response.status,
           requestId: response.headers.get("x-request-id") ?? undefined,
         });
@@ -314,7 +314,7 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
         console.warn(
           `raccount-sso: directory fetch failed (HTTP ${response.status}, token ${redact(accessToken)}).`,
         );
-        throw new RequestFailedError(`RAccount directory request failed (HTTP ${response.status}).`, {
+        throw new RequestFailedError(`Reducates Account directory request failed (HTTP ${response.status}).`, {
           status: response.status,
           requestId: response.headers.get("x-request-id") ?? undefined,
         });

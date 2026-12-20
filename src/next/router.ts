@@ -12,6 +12,7 @@ import {
   type UnknownWebhookEvent,
   type WebhookEvent,
 } from "../webhooks/payload";
+import { accountWebhookHeader } from "../webhooks/headers";
 import { verifyRaccountWebhook } from "../webhooks/verifier";
 import {
   appendSetCookies,
@@ -50,7 +51,7 @@ export interface RaccountRouterOptions {
   onLogout?: (request: Request) => Promise<void> | void;
   /** Supply the current tokens so logout can revoke them server-side. */
   onGetTokens?: (request: Request) => Promise<{ accessToken?: string; refreshToken?: string } | null | undefined>;
-  /** Handlers per known event type. A throwing handler makes the router answer 500 so RAccount retries. */
+  /** Handlers per known event type. A throwing handler makes the router answer 500 so Reducates Account retries. */
   onEvent?: {
     [K in RaccountEventType]?: (event: Extract<WebhookEvent, { type: K }>) => Promise<void> | void;
   };
@@ -239,7 +240,7 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
     const rawBody = await request.text();
     const ok = () => new Response(null, { status: 200 });
 
-    const eventId = request.headers.get("x-raccount-event-id");
+    const eventId = accountWebhookHeader(request.headers, "event-id");
     if (!eventId) {
       console.warn("raccount-sso: webhook delivery without an event id; ignoring silently.");
       return ok();
@@ -283,7 +284,7 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
       }
       return ok();
     } catch (error) {
-      // 500 so RAccount retries the delivery (at-least-once semantics).
+      // 500 so Reducates Account retries the delivery (at-least-once semantics).
       console.error(`raccount-sso: webhook handler for ${event.type} (event ${eventId}) threw; answering 500.`, error);
       return new Response(null, { status: 500 });
     }
@@ -304,4 +305,18 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
     GET: (request) => dispatch(request, "GET"),
     POST: (request) => dispatch(request, "POST"),
   };
+}
+
+/** Mount under /api/reducates-account. Keep the legacy router mounted during the callback cutover. */
+export function createReducatesAccountRouter(options: RaccountRouterOptions): RaccountRouter {
+  return createRaccountRouter({
+    ...options,
+    paths: {
+      login: "/api/reducates-account/login",
+      callback: "/api/reducates-account/callback",
+      logout: "/api/reducates-account/logout",
+      webhook: "/api/reducates-account/webhook",
+      ...options.paths,
+    },
+  });
 }

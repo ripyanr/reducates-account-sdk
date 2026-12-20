@@ -4,6 +4,7 @@
 
 export {
   createRaccountRouter,
+  createReducatesAccountRouter,
   type RaccountOnLogin,
   type RaccountRouter,
   type RaccountRouterOptions,
