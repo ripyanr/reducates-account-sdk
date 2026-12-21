@@ -1,4 +1,4 @@
-// raccount-sso/next — Next.js App Router layer.
+// @reducates-account/sdk/next — Next.js App Router layer.
 // Server-side only: never import this module from client components and never
 // expose its inputs via NEXT_PUBLIC_* variables.
 

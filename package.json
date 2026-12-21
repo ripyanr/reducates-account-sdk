@@ -1,18 +1,18 @@
 {
-  "name": "reducates-account-sso",
-  "version": "0.2.0",
+  "name": "@reducates-account/sdk",
+  "version": "0.3.0",
   "description": "Node.js/TypeScript SDK for Reducates Account SSO — OAuth 2.0 authorization code + PKCE client, webhook verifier, and Next.js App Router route handlers.",
   "type": "module",
   "license": "MIT",
   "author": "Yanwar Sarip",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ripyanr/raccount-sso.git"
+    "url": "git+https://github.com/ripyanr/reducates-account-sdk.git"
   },
   "bugs": {
-    "url": "https://github.com/ripyanr/raccount-sso/issues"
+    "url": "https://github.com/ripyanr/reducates-account-sdk/issues"
   },
-  "homepage": "https://github.com/ripyanr/raccount-sso#readme",
+  "homepage": "https://github.com/ripyanr/reducates-account-sdk#readme",
   "keywords": [
     "raccount",
     "sso",

@@ -1,20 +1,20 @@
-# reducates-account-sso
+# @reducates-account/sdk
 
 Node.js/TypeScript SDK for **Reducates Account SSO** — OAuth 2.0 authorization-code + PKCE client,
 webhook verifier, and ready-made Next.js App Router route handlers.
 
 - **Zero runtime dependencies** — uses only the global `fetch` and Web Crypto APIs, so it runs on Node.js 20+, Bun, and Edge runtimes.
 - **Pure OAuth 2.0, not OIDC** — identity comes from `/api/v1/userinfo`; tokens are validated with `/oauth/introspect`.
-- Behavioral parity with the PHP SDK ([`reducates-account/laravel-sso`](https://github.com/reducates-account/laravel-sso)).
+- Behavioral parity with the PHP SDK ([`reducates-account/sdk`](https://github.com/ripyanr/reducates-account-sdk-laravel)).
 
 ```bash
-pnpm add reducates-account-sso   # or npm install reducates-account-sso / bun add reducates-account-sso
+pnpm add @reducates-account/sdk   # or npm install @reducates-account/sdk / bun add @reducates-account/sdk
 ```
 
 | Subpath | What you get |
 |---|---|
-| `reducates-account-sso` | `createRaccountClient`, PKCE helpers, webhook verifier/parser, config + env loader, typed errors |
-| `reducates-account-sso/next` | `createRaccountRouter` (login / callback / logout / webhook route handlers), flow-cookie helpers, `SealedCookieSession` |
+| `@reducates-account/sdk` | `createRaccountClient`, PKCE helpers, webhook verifier/parser, config + env loader, typed errors |
+| `@reducates-account/sdk/next` | `createRaccountRouter` (login / callback / logout / webhook route handlers), flow-cookie helpers, `SealedCookieSession` |
 
 ---
 
@@ -35,8 +35,8 @@ REDUCATES_ACCOUNT_SSO_SESSION_SECRET=...            # only if you use SealedCook
 **2. Create the catch-all route** at `src/app/api/raccount/[...raccount]/route.ts`:
 
 ```ts
-import { loadRaccountConfigFromEnv } from "reducates-account-sso";
-import { createRaccountRouter, SealedCookieSession } from "reducates-account-sso/next";
+import { loadRaccountConfigFromEnv } from "@reducates-account/sdk";
+import { createRaccountRouter, SealedCookieSession } from "@reducates-account/sdk/next";
 
 const session = new SealedCookieSession({
   cookieName: "app_session",
@@ -118,7 +118,7 @@ https://your-app.example.com/api/auth/callback/raccount
 Keep using this SDK for the webhook route (raw body + HMAC + dedup). Map events onto your `account` / `user` tables:
 
 ```ts
-import { createRaccountRouter } from "reducates-account-sso/next";
+import { createRaccountRouter } from "@reducates-account/sdk/next";
 import { getRedisConnection } from "@/core/cache/redis";
 import { db } from "@/core/db";
 import { account, authSession, user } from "@/core/db/schema/identity";
@@ -167,7 +167,7 @@ export const POST = router.POST;
 ## The client
 
 ```ts
-import { createRaccountClient, loadRaccountConfigFromEnv } from "reducates-account-sso";
+import { createRaccountClient, loadRaccountConfigFromEnv } from "@reducates-account/sdk";
 
 const client = createRaccountClient({ ...loadRaccountConfigFromEnv(), redirectUri: "https://app.example.com/api/raccount/callback" });
 
@@ -198,7 +198,7 @@ Transport behavior (PHP-SDK parity): connection errors and 5xx are retried up to
 ## PKCE helpers
 
 ```ts
-import { createPkceChallengePair, createState } from "reducates-account-sso";
+import { createPkceChallengePair, createState } from "@reducates-account/sdk";
 
 const { verifier, challenge } = await createPkceChallengePair(); // S256, RFC 7636
 const state = createState();                                     // 64 hex chars
@@ -211,7 +211,7 @@ const state = createState();                                     // 64 hex chars
 Verify deliveries with the raw request body read **before** any parsing:
 
 ```ts
-import { verifyRaccountWebhook } from "reducates-account-sso";
+import { verifyRaccountWebhook } from "@reducates-account/sdk";
 
 const result = await verifyRaccountWebhook({
   rawBody: await request.text(),        // exact bytes that were signed
@@ -237,7 +237,7 @@ The router's webhook route already implements the recommended policy: invalid si
 ## `createRaccountRouter` reference
 
 ```ts
-import { createRaccountRouter } from "reducates-account-sso/next";
+import { createRaccountRouter } from "@reducates-account/sdk/next";
 
 const router = createRaccountRouter({
   config,                    // RaccountSsoOptions (required)
@@ -327,4 +327,4 @@ do {
 
 Run `pnpm install --frozen-lockfile`, `pnpm test`, and `pnpm typecheck` from the release checkout. Run `npm pack --dry-run` to build and inspect the package. The archive should contain the root and `/next` entry points for both ESM and CommonJS, with their declarations.
 
-Stage `reducates-account-sso@0.2.0` from the verified checkout using `npm stage publish`. Review and approve the staged publish as a package maintainer. Once the public registry serves that version, test a clean installation before switching applications. Keep existing `raccount-sso` releases available during migration.
+Stage `@reducates-account/sdk@0.3.0` from the verified checkout using `npm stage publish`. Review and approve the staged publish as a package maintainer. Once the public registry serves that version, test a clean installation before switching applications. Keep existing `reducates-account-sso` and `raccount-sso` releases available during migration.

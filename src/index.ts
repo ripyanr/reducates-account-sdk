@@ -1,5 +1,5 @@
-// raccount-sso — core (framework-agnostic) exports.
-// For the Next.js App Router layer, import from "raccount-sso/next".
+// @reducates-account/sdk — core (framework-agnostic) exports.
+// For the Next.js App Router layer, import from "@reducates-account/sdk/next".
 
 export {
   DEFAULT_ENDPOINT_PATHS,
