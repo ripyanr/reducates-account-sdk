@@ -1,9 +1,10 @@
-// raccount-sso — core (framework-agnostic) exports.
-// For the Next.js App Router layer, import from "raccount-sso/next".
+// @reducates-account/sdk — core (framework-agnostic) exports.
+// For the Next.js App Router layer, import from "@reducates-account/sdk/next".
 
 export {
   DEFAULT_ENDPOINT_PATHS,
   loadRaccountConfigFromEnv,
+  loadRaccountConfigFromEnv as loadReducatesAccountConfigFromEnv,
   resolveConfig,
   type EndpointPaths,
   type HttpOptions,
@@ -12,6 +13,7 @@ export {
 } from "./config";
 export {
   createRaccountClient,
+  createRaccountClient as createReducatesAccountClient,
   type DirectoryPageParams,
   type RaccountClient,
 } from "./client/client";
@@ -43,6 +45,7 @@ export {
 export { redact } from "./redact";
 export {
   parseRaccountWebhook,
+  parseRaccountWebhook as parseReducatesAccountWebhook,
   RACCOUNT_EVENT_TYPES,
   type KnownWebhookEvent,
   type RaccountEventType,
@@ -60,6 +63,7 @@ export {
 export { type HeaderSource } from "./webhooks/headers";
 export {
   verifyRaccountWebhook,
+  verifyRaccountWebhook as verifyReducatesAccountWebhook,
   DEFAULT_WEBHOOK_TOLERANCE_SEC,
   type VerifyWebhookInput,
   type WebhookVerifyFailure,

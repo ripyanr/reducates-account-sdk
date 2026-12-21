@@ -298,7 +298,7 @@ describe("retry policy", () => {
       throw new TypeError("fetch failed");
     }) as FetchImpl;
     const client = clientWith(impl);
-    await expect(client.exchangeCode("c", "v")).rejects.toThrow(/Could not reach the RAccount server/);
+    await expect(client.exchangeCode("c", "v")).rejects.toThrow(/Could not reach the Reducates Account server/);
     expect(impl).toHaveBeenCalledTimes(3);
   });
 });

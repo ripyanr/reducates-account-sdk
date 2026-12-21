@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createRaccountRouter } from "../src/next/router";
+import { createRaccountRouter, createReducatesAccountRouter } from "../src/next/router";
 import type { FetchCall } from "./helpers";
 
 const WEBHOOK_SECRET = "whsec_0123456789abcdef0123456789abcdef";
@@ -515,4 +515,18 @@ describe("routing", () => {
     expect(response.status).toBe(302);
     expect((await custom.GET(new Request("https://app.example.com/api/raccount/login"))).status).toBe(404);
   });
+});
+
+
+it("starts login on the branded path with the registered callback", async () => {
+  const redirectUri = "https://app.example.com/api/reducates-account/callback";
+  const router = createReducatesAccountRouter({
+    config: { ...CONFIG, redirectUri },
+    onLogin: vi.fn(),
+  });
+
+  const response = await router.GET(new Request("https://app.example.com/api/reducates-account/login"));
+  expect(response.status).toBe(302);
+  expect(new URL(response.headers.get("location")!).searchParams.get("redirect_uri")).toBe(redirectUri);
+  expect(response.headers.get("set-cookie")).toContain("Path=/api/reducates-account");
 });

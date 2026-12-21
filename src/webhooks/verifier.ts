@@ -1,6 +1,6 @@
 import { hexFromBytes, utf8ToBytes } from "../bytes";
 import { timingSafeEqual } from "../flow/pkce";
-import { headerValue, type HeaderSource } from "./headers";
+import { accountWebhookHeader, type HeaderSource } from "./headers";
 
 export type WebhookVerifyFailure =
   | "missing-signature"
@@ -39,7 +39,7 @@ async function hmacSha256Hex(secret: string, message: string): Promise<string> {
 }
 
 /**
- * Verifies an RAccount webhook delivery: `X-RAccount-Signature` must be
+ * Verifies an Reducates Account webhook delivery: `X-RAccount-Signature` must be
  * `sha256=` + lowercase hex HMAC-SHA256 of the raw body under one of `secrets`
  * (constant-time compare), and `X-RAccount-Timestamp` must be an ISO-8601
  * instant within ±`toleranceSec` (default 300) of now.
@@ -50,7 +50,7 @@ async function hmacSha256Hex(secret: string, message: string): Promise<string> {
 export async function verifyRaccountWebhook(input: VerifyWebhookInput): Promise<WebhookVerifyResult> {
   const { rawBody, headers, secrets, toleranceSec = DEFAULT_WEBHOOK_TOLERANCE_SEC } = input;
 
-  const signature = headerValue(headers, "x-raccount-signature");
+  const signature = accountWebhookHeader(headers, "signature");
   if (signature === null || signature === "") return { ok: false, reason: "missing-signature" };
   if (!SIGNATURE_PATTERN.test(signature)) return { ok: false, reason: "malformed-signature" };
   const providedHex = signature.slice("sha256=".length);
@@ -65,7 +65,7 @@ export async function verifyRaccountWebhook(input: VerifyWebhookInput): Promise<
   }
   if (!matched) return { ok: false, reason: "signature-mismatch" };
 
-  const timestamp = headerValue(headers, "x-raccount-timestamp");
+  const timestamp = accountWebhookHeader(headers, "timestamp");
   if (timestamp === null || timestamp === "") return { ok: false, reason: "missing-timestamp" };
   const parsed = Date.parse(timestamp);
   if (Number.isNaN(parsed)) return { ok: false, reason: "bad-timestamp" };

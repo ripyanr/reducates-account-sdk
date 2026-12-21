@@ -51,7 +51,7 @@ export class TokenExchangeFailedError extends RaccountError {
   readonly errorDescription: string;
 
   constructor(errorCode: string, errorDescription: string) {
-    super(`RAccount token endpoint rejected the request: [${errorCode}] ${errorDescription}`);
+    super(`Reducates Account token endpoint rejected the request: [${errorCode}] ${errorDescription}`);
     this.errorCode = errorCode;
     this.errorDescription = errorDescription;
   }

@@ -12,6 +12,7 @@ import {
   type UnknownWebhookEvent,
   type WebhookEvent,
 } from "../webhooks/payload";
+import { accountWebhookHeader } from "../webhooks/headers";
 import { verifyRaccountWebhook } from "../webhooks/verifier";
 import {
   appendSetCookies,
@@ -50,7 +51,7 @@ export interface RaccountRouterOptions {
   onLogout?: (request: Request) => Promise<void> | void;
   /** Supply the current tokens so logout can revoke them server-side. */
   onGetTokens?: (request: Request) => Promise<{ accessToken?: string; refreshToken?: string } | null | undefined>;
-  /** Handlers per known event type. A throwing handler makes the router answer 500 so RAccount retries. */
+  /** Handlers per known event type. A throwing handler makes the router answer 500 so Reducates Account retries. */
   onEvent?: {
     [K in RaccountEventType]?: (event: Extract<WebhookEvent, { type: K }>) => Promise<void> | void;
   };
@@ -164,7 +165,7 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
 
     const providerError = url.searchParams.get("error");
     if (providerError) {
-      console.warn(`raccount-sso: authorize endpoint returned an error (${redact(providerError)}); redirecting to ${redirects.onError}.`);
+      console.warn(`@reducates-account/sdk: authorize endpoint returned an error (${redact(providerError)}); redirecting to ${redirects.onError}.`);
       return redirect(redirects.onError, clearCookies);
     }
 
@@ -177,11 +178,11 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
     const code = url.searchParams.get("code");
 
     if (!stateMatches) {
-      console.warn("raccount-sso: callback state cookie missing or mismatched; rejecting the callback.");
+      console.warn("@reducates-account/sdk: callback state cookie missing or mismatched; rejecting the callback.");
       return redirect(redirects.onError, clearCookies);
     }
     if (!code || typeof flow.verifier !== "string") {
-      console.warn("raccount-sso: callback is missing a code or the PKCE verifier cookie.");
+      console.warn("@reducates-account/sdk: callback is missing a code or the PKCE verifier cookie.");
       return redirect(redirects.onError, clearCookies);
     }
 
@@ -200,9 +201,9 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
     } catch (error) {
       if (error instanceof RaccountError) {
         // InvalidGrantError means the token family was revoked — the user must re-authenticate.
-        console.warn(`raccount-sso: login flow failed (${error.name}: ${error.message}).`);
+        console.warn(`@reducates-account/sdk: login flow failed (${error.name}: ${error.message}).`);
       } else {
-        console.error("raccount-sso: unexpected error during the login callback.", error);
+        console.error("@reducates-account/sdk: unexpected error during the login callback.", error);
       }
       return redirect(redirects.onError, clearCookies);
     }
@@ -216,18 +217,18 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
         try {
           await client.revoke(tokens.refreshToken, "refresh_token");
         } catch (error) {
-          console.warn(`raccount-sso: refresh token revocation failed (${(error as Error).message}).`);
+          console.warn(`@reducates-account/sdk: refresh token revocation failed (${(error as Error).message}).`);
         }
       }
       if (tokens?.accessToken) {
         try {
           await client.revoke(tokens.accessToken, "access_token");
         } catch (error) {
-          console.warn(`raccount-sso: access token revocation failed (${(error as Error).message}).`);
+          console.warn(`@reducates-account/sdk: access token revocation failed (${(error as Error).message}).`);
         }
       }
     } catch (error) {
-      console.error("raccount-sso: onGetTokens threw during logout; continuing with local logout.", error);
+      console.error("@reducates-account/sdk: onGetTokens threw during logout; continuing with local logout.", error);
     }
 
     await options.onLogout?.(request);
@@ -239,14 +240,14 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
     const rawBody = await request.text();
     const ok = () => new Response(null, { status: 200 });
 
-    const eventId = request.headers.get("x-raccount-event-id");
+    const eventId = accountWebhookHeader(request.headers, "event-id");
     if (!eventId) {
-      console.warn("raccount-sso: webhook delivery without an event id; ignoring silently.");
+      console.warn("@reducates-account/sdk: webhook delivery without an event id; ignoring silently.");
       return ok();
     }
 
     if (!webhook || webhook.secrets.length === 0) {
-      console.error(`raccount-sso: webhook route hit but no webhook.secrets are configured (event ${eventId}).`);
+      console.error(`@reducates-account/sdk: webhook route hit but no webhook.secrets are configured (event ${eventId}).`);
       return new Response(null, { status: 500 });
     }
 
@@ -258,7 +259,7 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
     });
     if (!verification.ok) {
       // Answer 200 and stay silent: no signal to attackers, and no server retry storm.
-      console.warn(`raccount-sso: webhook ${eventId} failed verification (${verification.reason}).`);
+      console.warn(`@reducates-account/sdk: webhook ${eventId} failed verification (${verification.reason}).`);
       return ok();
     }
 
@@ -268,7 +269,7 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
 
     const event = parseRaccountWebhook(rawBody, request.headers);
     if (event === null) {
-      console.error(`raccount-sso: webhook ${eventId} has a valid signature but an unparseable body; requesting retry.`);
+      console.error(`@reducates-account/sdk: webhook ${eventId} has a valid signature but an unparseable body; requesting retry.`);
       return new Response(null, { status: 500 });
     }
 
@@ -283,8 +284,8 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
       }
       return ok();
     } catch (error) {
-      // 500 so RAccount retries the delivery (at-least-once semantics).
-      console.error(`raccount-sso: webhook handler for ${event.type} (event ${eventId}) threw; answering 500.`, error);
+      // 500 so Reducates Account retries the delivery (at-least-once semantics).
+      console.error(`@reducates-account/sdk: webhook handler for ${event.type} (event ${eventId}) threw; answering 500.`, error);
       return new Response(null, { status: 500 });
     }
   }
@@ -304,4 +305,18 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
     GET: (request) => dispatch(request, "GET"),
     POST: (request) => dispatch(request, "POST"),
   };
+}
+
+/** Mount under /api/reducates-account. Keep the legacy router mounted during the callback cutover. */
+export function createReducatesAccountRouter(options: RaccountRouterOptions): RaccountRouter {
+  return createRaccountRouter({
+    ...options,
+    paths: {
+      login: "/api/reducates-account/login",
+      callback: "/api/reducates-account/callback",
+      logout: "/api/reducates-account/logout",
+      webhook: "/api/reducates-account/webhook",
+      ...options.paths,
+    },
+  });
 }

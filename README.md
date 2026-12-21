@@ -1,20 +1,20 @@
-# raccount-sso
+# @reducates-account/sdk
 
-Node.js/TypeScript SDK for **RAccount SSO** — OAuth 2.0 authorization-code + PKCE client,
+Node.js/TypeScript SDK for **Reducates Account SSO** — OAuth 2.0 authorization-code + PKCE client,
 webhook verifier, and ready-made Next.js App Router route handlers.
 
 - **Zero runtime dependencies** — uses only the global `fetch` and Web Crypto APIs, so it runs on Node.js 20+, Bun, and Edge runtimes.
 - **Pure OAuth 2.0, not OIDC** — identity comes from `/api/v1/userinfo`; tokens are validated with `/oauth/introspect`.
-- Behavioral parity with the PHP SDK ([`raccount/laravel-sso`](https://github.com/raccount/laravel-sso)).
+- Behavioral parity with the PHP SDK ([`reducates-account/sdk`](https://github.com/ripyanr/reducates-account-sdk-laravel)).
 
 ```bash
-pnpm add raccount-sso   # or npm install raccount-sso / bun add raccount-sso
+pnpm add @reducates-account/sdk   # or npm install @reducates-account/sdk / bun add @reducates-account/sdk
 ```
 
 | Subpath | What you get |
 |---|---|
-| `raccount-sso` | `createRaccountClient`, PKCE helpers, webhook verifier/parser, config + env loader, typed errors |
-| `raccount-sso/next` | `createRaccountRouter` (login / callback / logout / webhook route handlers), flow-cookie helpers, `SealedCookieSession` |
+| `@reducates-account/sdk` | `createRaccountClient`, PKCE helpers, webhook verifier/parser, config + env loader, typed errors |
+| `@reducates-account/sdk/next` | `createRaccountRouter` (login / callback / logout / webhook route handlers), flow-cookie helpers, `SealedCookieSession` |
 
 ---
 
@@ -23,24 +23,24 @@ pnpm add raccount-sso   # or npm install raccount-sso / bun add raccount-sso
 **1. Set environment variables** (see the [table](#environment-variables) below):
 
 ```bash
-RACCOUNT_SSO_SERVER_URL=https://account.example.com
-RACCOUNT_SSO_CLIENT_ID=...
-RACCOUNT_SSO_CLIENT_SECRET=...
-RACCOUNT_SSO_REDIRECT_URI=https://your-app.example.com/api/raccount/callback
-RACCOUNT_SSO_WEBHOOK_SECRET=...            # only if you receive webhooks
-RACCOUNT_SSO_WEBHOOK_SECRET_PREVIOUS=...   # only during secret rotation
-RACCOUNT_SSO_SESSION_SECRET=...            # only if you use SealedCookieSession (≥32 bytes)
+REDUCATES_ACCOUNT_SSO_SERVER_URL=https://account.example.com
+REDUCATES_ACCOUNT_SSO_CLIENT_ID=...
+REDUCATES_ACCOUNT_SSO_CLIENT_SECRET=...
+REDUCATES_ACCOUNT_SSO_REDIRECT_URI=https://your-app.example.com/api/raccount/callback
+REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET=...            # only if you receive webhooks
+REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET_PREVIOUS=...   # only during secret rotation
+REDUCATES_ACCOUNT_SSO_SESSION_SECRET=...            # only if you use SealedCookieSession (≥32 bytes)
 ```
 
 **2. Create the catch-all route** at `src/app/api/raccount/[...raccount]/route.ts`:
 
 ```ts
-import { loadRaccountConfigFromEnv } from "raccount-sso";
-import { createRaccountRouter, SealedCookieSession } from "raccount-sso/next";
+import { loadRaccountConfigFromEnv } from "@reducates-account/sdk";
+import { createRaccountRouter, SealedCookieSession } from "@reducates-account/sdk/next";
 
 const session = new SealedCookieSession({
   cookieName: "app_session",
-  secrets: [process.env.RACCOUNT_SSO_SESSION_SECRET!],
+  secrets: [process.env.REDUCATES_ACCOUNT_SSO_SESSION_SECRET!],
 });
 
 const router = createRaccountRouter({
@@ -53,7 +53,7 @@ const router = createRaccountRouter({
     return new Response(null, { headers: { "set-cookie": "app_session=; Path=/; Max-Age=0" } });
   },
   onGetTokens: async () => null, // read your session store here to revoke tokens
-  webhook: { secrets: process.env.RACCOUNT_SSO_WEBHOOK_SECRET ? [process.env.RACCOUNT_SSO_WEBHOOK_SECRET] : [] },
+  webhook: { secrets: process.env.REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET ? [process.env.REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET] : [] },
 });
 
 export const GET = router.GET;
@@ -85,11 +85,11 @@ export const auth = betterAuth({
     genericOAuth({
       config: [{
         providerId: "raccount",
-        clientId: env.RACCOUNT_SSO_CLIENT_ID,
-        clientSecret: env.RACCOUNT_SSO_CLIENT_SECRET,
-        authorizationUrl: `${env.RACCOUNT_SSO_SERVER_URL}/oauth/authorize`,
-        tokenUrl: `${env.RACCOUNT_SSO_SERVER_URL}/oauth/token`,
-        userInfoUrl: `${env.RACCOUNT_SSO_SERVER_URL}/api/v1/userinfo`,
+        clientId: env.REDUCATES_ACCOUNT_SSO_CLIENT_ID,
+        clientSecret: env.REDUCATES_ACCOUNT_SSO_CLIENT_SECRET,
+        authorizationUrl: `${env.REDUCATES_ACCOUNT_SSO_SERVER_URL}/oauth/authorize`,
+        tokenUrl: `${env.REDUCATES_ACCOUNT_SSO_SERVER_URL}/oauth/token`,
+        userInfoUrl: `${env.REDUCATES_ACCOUNT_SSO_SERVER_URL}/api/v1/userinfo`,
         scopes: ["profile", "email"],
         authentication: "basic", // HTTP Basic client auth
         // pkce: true is the default; prompt: "login" is available if needed
@@ -105,20 +105,20 @@ export const auth = betterAuth({
 await authClient.signIn.social({ provider: "raccount", callbackURL: "/dashboard" });
 ```
 
-**Register the callback URL in the RAccount admin panel (exact match):**
+**Register the callback URL in the Reducates Account admin panel (exact match):**
 
 ```
 https://your-app.example.com/api/auth/callback/raccount
 ```
 
-`trustedProviders: ["raccount"]` lets Better Auth link a RAccount identity to an existing local account when the RAccount email is verified (parity with the PHP SDK's `require_verified_email` + `auto_link_verified_email`). Remove it if you want explicit linking only.
+`trustedProviders: ["raccount"]` lets Better Auth link a Reducates Account identity to an existing local account when the Reducates Account email is verified (parity with the PHP SDK's `require_verified_email` + `auto_link_verified_email`). Remove it if you want explicit linking only.
 
 ### Better Auth webhook handler
 
 Keep using this SDK for the webhook route (raw body + HMAC + dedup). Map events onto your `account` / `user` tables:
 
 ```ts
-import { createRaccountRouter } from "raccount-sso/next";
+import { createRaccountRouter } from "@reducates-account/sdk/next";
 import { getRedisConnection } from "@/core/cache/redis";
 import { db } from "@/core/db";
 import { account, authSession, user } from "@/core/db/schema/identity";
@@ -127,7 +127,7 @@ const router = createRaccountRouter({
   config: loadRaccountConfigFromEnv(),
   onLogin: async () => {}, // Better Auth owns the interactive flow
   webhook: {
-    secrets: [env.RACCOUNT_SSO_WEBHOOK_SECRET, env.RACCOUNT_SSO_WEBHOOK_SECRET_PREVIOUS].filter(Boolean),
+    secrets: [env.REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET, env.REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET_PREVIOUS].filter(Boolean),
   },
   isDuplicateEvent: async (eventId) => {
     const redis = getRedisConnection();
@@ -137,7 +137,7 @@ const router = createRaccountRouter({
   },
   onEvent: {
     "user.signed_out": async ({ data }) => {
-      // Back-channel logout: end local sessions for this RAccount subject.
+      // Back-channel logout: end local sessions for this Reducates Account subject.
       const rows = await db.select().from(account)
         .where(and(eq(account.providerId, "raccount"), eq(account.accountId, data.sub ?? "")));
       for (const row of rows) await db.delete(authSession).where(eq(authSession.userId, row.userId));
@@ -160,14 +160,14 @@ const router = createRaccountRouter({
 export const POST = router.POST;
 ```
 
-> A throwing handler answers **500** so RAccount retries (at-least-once delivery: 30 s, 2 m, 10 m, 1 h, 3 h, 6 h). Always dedup on `X-RAccount-Event-Id` — retries reuse the same event id with a new delivery id.
+> A throwing handler answers **500** so Reducates Account retries (at-least-once delivery: 30 s, 2 m, 10 m, 1 h, 3 h, 6 h). Always dedup on `X-RAccount-Event-Id` — retries reuse the same event id with a new delivery id.
 
 ---
 
 ## The client
 
 ```ts
-import { createRaccountClient, loadRaccountConfigFromEnv } from "raccount-sso";
+import { createRaccountClient, loadRaccountConfigFromEnv } from "@reducates-account/sdk";
 
 const client = createRaccountClient({ ...loadRaccountConfigFromEnv(), redirectUri: "https://app.example.com/api/raccount/callback" });
 
@@ -198,7 +198,7 @@ Transport behavior (PHP-SDK parity): connection errors and 5xx are retried up to
 ## PKCE helpers
 
 ```ts
-import { createPkceChallengePair, createState } from "raccount-sso";
+import { createPkceChallengePair, createState } from "@reducates-account/sdk";
 
 const { verifier, challenge } = await createPkceChallengePair(); // S256, RFC 7636
 const state = createState();                                     // 64 hex chars
@@ -211,7 +211,7 @@ const state = createState();                                     // 64 hex chars
 Verify deliveries with the raw request body read **before** any parsing:
 
 ```ts
-import { verifyRaccountWebhook } from "raccount-sso";
+import { verifyRaccountWebhook } from "@reducates-account/sdk";
 
 const result = await verifyRaccountWebhook({
   rawBody: await request.text(),        // exact bytes that were signed
@@ -237,7 +237,7 @@ The router's webhook route already implements the recommended policy: invalid si
 ## `createRaccountRouter` reference
 
 ```ts
-import { createRaccountRouter } from "raccount-sso/next";
+import { createRaccountRouter } from "@reducates-account/sdk/next";
 
 const router = createRaccountRouter({
   config,                    // RaccountSsoOptions (required)
@@ -272,20 +272,20 @@ Optional AES-256-GCM sealed-value helper (Web Crypto) for apps without a framewo
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `RACCOUNT_SSO_SERVER_URL` | yes | RAccount base URL. Must be HTTPS (`http://` only for loopback hosts with `_ALLOW_INSECURE`) |
-| `RACCOUNT_SSO_CLIENT_ID` | yes | OAuth client id |
-| `RACCOUNT_SSO_CLIENT_SECRET` | yes | OAuth client secret |
-| `RACCOUNT_SSO_REDIRECT_URI` | for login flow | Must exactly match the URI registered in RAccount |
-| `RACCOUNT_SSO_WEBHOOK_SECRET` | for webhooks | Current endpoint secret |
-| `RACCOUNT_SSO_WEBHOOK_SECRET_PREVIOUS` | rotation only | Previous secret, accepted until rotation completes |
-| `RACCOUNT_SSO_ALLOW_INSECURE` | no, dev only | `1`/`true` — allow `http://` to loopback hosts |
-| `RACCOUNT_SSO_SCOPES` | no | Space-separated; default `profile email` |
-| `RACCOUNT_SSO_PROMPT` | no | `prompt` parameter for `/oauth/authorize` |
-| `RACCOUNT_SSO_SESSION_SECRET` | only with `SealedCookieSession` | ≥32-byte random string |
+| `REDUCATES_ACCOUNT_SSO_SERVER_URL` | yes | Reducates Account base URL. Must be HTTPS (`http://` only for loopback hosts with `_ALLOW_INSECURE`) |
+| `REDUCATES_ACCOUNT_SSO_CLIENT_ID` | yes | OAuth client id |
+| `REDUCATES_ACCOUNT_SSO_CLIENT_SECRET` | yes | OAuth client secret |
+| `REDUCATES_ACCOUNT_SSO_REDIRECT_URI` | for login flow | Must exactly match the URI registered in Reducates Account |
+| `REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET` | for webhooks | Current endpoint secret |
+| `REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET_PREVIOUS` | rotation only | Previous secret, accepted until rotation completes |
+| `REDUCATES_ACCOUNT_SSO_ALLOW_INSECURE` | no, dev only | `1`/`true` — allow `http://` to loopback hosts |
+| `REDUCATES_ACCOUNT_SSO_SCOPES` | no | Space-separated; default `profile email` |
+| `REDUCATES_ACCOUNT_SSO_PROMPT` | no | `prompt` parameter for `/oauth/authorize` |
+| `REDUCATES_ACCOUNT_SSO_SESSION_SECRET` | only with `SealedCookieSession` | ≥32-byte random string |
 
-## RAccount admin checklist
+## Reducates Account admin checklist
 
-Before the SDK can talk to your RAccount server, an operator must:
+Before the SDK can talk to your Reducates Account server, an operator must:
 
 1. **Register an OAuth client** (confidential) — note the client id/secret (64 hex chars each).
 2. **Register the redirect URI exactly**: `https://your-app.example.com/api/raccount/callback` (or `/api/auth/callback/raccount` for the Better Auth recipe). Redirect URIs are exact-match, HTTPS-only in production.
@@ -298,11 +298,11 @@ Before the SDK can talk to your RAccount server, an operator must:
 |---|---|---|
 | `RateLimitedError` | More than 60 token requests/min per client or 60 API calls/min per token | Back off `retryAfterMs`; cache M2M tokens until near expiry |
 | `InvalidGrantError` on refresh | Refresh token was already rotated (reuse revokes the whole family) or revoked | Log the user out and restart login — never retry |
-| `TokenExchangeFailedError` `invalid_client` | Wrong client id/secret | Compare `RACCOUNT_SSO_CLIENT_ID/SECRET` with the admin panel |
+| `TokenExchangeFailedError` `invalid_client` | Wrong client id/secret | Compare `REDUCATES_ACCOUNT_SSO_CLIENT_ID/SECRET` with the admin panel |
 | Webhook `signature-mismatch` | Endpoint secret out of sync, or the body was re-encoded before verifying | Verify against the **raw** body; check rotation env vars |
 | Webhook `stale-timestamp` | Clock skew > 300 s, or genuine replay | Sync NTP; rely on event-id dedup as the authoritative replay guard |
 | Login returns to `onError` instantly | State cookie missing (blocked?) or `redirect_uri` mismatch | Ensure cookies are sent; the redirect URI must match the registered one exactly |
-| `ConfigurationInvalidError: … must use HTTPS` | Plain-HTTP server URL in production | Use HTTPS, or `RACCOUNT_SSO_ALLOW_INSECURE=1` with a loopback host in dev only |
+| `ConfigurationInvalidError: … must use HTTPS` | Plain-HTTP server URL in production | Use HTTPS, or `REDUCATES_ACCOUNT_SSO_ALLOW_INSECURE=1` with a loopback host in dev only |
 
 ## Directory sync (client only)
 
@@ -321,3 +321,10 @@ do {
 ## License
 
 [MIT](./LICENSE)
+
+
+## Release
+
+Run `pnpm install --frozen-lockfile`, `pnpm test`, and `pnpm typecheck` from the release checkout. Run `npm pack --dry-run` to build and inspect the package. The archive should contain the root and `/next` entry points for both ESM and CommonJS, with their declarations.
+
+Stage `@reducates-account/sdk@0.3.0` from the verified checkout using `npm stage publish`. Review and approve the staged publish as a package maintainer. Once the public registry serves that version, test a clean installation before switching applications. Keep existing `reducates-account-sso` and `raccount-sso` releases available during migration.
