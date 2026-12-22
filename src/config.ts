@@ -14,6 +14,8 @@ export interface EndpointPaths {
   userinfo: string;
   ping: string;
   directory: string;
+  launcher: string;
+  launcherScript: string;
 }
 
 export const DEFAULT_ENDPOINT_PATHS: EndpointPaths = {
@@ -29,6 +31,8 @@ export const DEFAULT_ENDPOINT_PATHS: EndpointPaths = {
   userinfo: "/api/v1/userinfo",
   ping: "/api/v1/ping",
   directory: "/api/v1/directory/users",
+  launcher: "/oauth/launcher",
+  launcherScript: "/launcher/launcher.js",
 };
 
 /** HTTP transport tuning. Defaults: 3 attempts, 200 ms base backoff, 10 s timeout. */

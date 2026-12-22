@@ -4,10 +4,12 @@ import { redact } from "../redact";
 import {
   parseIntrospectionResult,
   parseDirectoryPage,
+  parseLauncherApps,
   parseTokenResponse,
   parseUserInfo,
   type DirectoryUserPage,
   type IntrospectionResult,
+  type LauncherApp,
   type PingResult,
   type TokenPair,
   type UserInfo,
@@ -55,6 +57,10 @@ export interface RaccountClient {
   revoke(token: string, hint?: string): Promise<boolean>;
   userinfo(accessToken: string): Promise<UserInfo>;
   directoryPage(accessToken: string, params?: DirectoryPageParams): Promise<DirectoryUserPage>;
+  /** The launcher entries `sub` can open. One attempt with a 5 s timeout, ignoring `http`. */
+  launcher(sub: string): Promise<LauncherApp[]>;
+  /** Pure string builder: the `<reducates-launcher>` element script on the IdP. */
+  launcherScriptUrl(): string;
 }
 
 function isResolvedConfig(options: RaccountSsoOptions | ResolvedConfig): options is ResolvedConfig {
@@ -101,18 +107,23 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
    * Transport with retry: connection errors and 5xx responses are retried up to
    * `http.attempts` times; 429 throws `RateLimitedError` immediately; 4xx is never retried.
    */
-  async function send(path: string, init: RequestInit, context: string): Promise<Response> {
+  async function send(
+    path: string,
+    init: RequestInit,
+    context: string,
+    { attempts, timeoutMs }: { attempts: number; timeoutMs: number } = http,
+  ): Promise<Response> {
     const url = `${serverUrl}${path}`;
 
-    for (let attempt = 1; attempt <= http.attempts; attempt++) {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
       let response: Response;
       try {
         response = await config.fetchImpl(url, {
           ...init,
-          signal: AbortSignal.timeout(http.timeoutMs),
+          signal: AbortSignal.timeout(timeoutMs),
         });
       } catch (error) {
-        if (attempt < http.attempts) {
+        if (attempt < attempts) {
           await sleep(backoffDelayMs(http.backoffMs, attempt));
           continue;
         }
@@ -129,7 +140,7 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
       }
 
       if (response.status >= 500) {
-        if (attempt < http.attempts) {
+        if (attempt < attempts) {
           await sleep(backoffDelayMs(http.backoffMs, attempt));
           continue;
         }
@@ -360,6 +371,35 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
         });
       }
       return parseDirectoryPage(await readJson(response));
+    },
+
+    async launcher(sub): Promise<LauncherApp[]> {
+      const response = await send(
+        paths.launcher,
+        {
+          method: "POST",
+          headers: {
+            authorization: basicAuthorization(config.clientId, config.clientSecret),
+            "content-type": "application/x-www-form-urlencoded",
+            accept: "application/json",
+          },
+          body: new URLSearchParams({ sub }),
+        },
+        "launcher",
+        { attempts: 1, timeoutMs: 5_000 },
+      );
+      const apps = response.ok ? parseLauncherApps(await readJson(response)) : null;
+      if (apps === null) {
+        throw new RequestFailedError(`Reducates Account launcher request failed (HTTP ${response.status}).`, {
+          status: response.status,
+          requestId: response.headers.get("x-request-id") ?? undefined,
+        });
+      }
+      return apps;
+    },
+
+    launcherScriptUrl(): string {
+      return `${serverUrl}${paths.launcherScript}`;
     },
   };
 }

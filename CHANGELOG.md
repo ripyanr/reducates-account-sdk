@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 (2026-12-22)
+
+- Added app launcher support: `client.launcher(sub)` (`POST /oauth/launcher`, one attempt, 5 s timeout), `client.launcherScriptUrl()`, the `LauncherApp` type and `verifyLauncherAccessRequest`.
+- Added `createLauncherHandler` and `createLauncherAccessHandler` to `@reducates-account/sdk/next`.
+- Added `launcher` and `launcherScript` to `EndpointPaths` / `DEFAULT_ENDPOINT_PATHS`.
+
 ## 0.4.0 (2026-12-22)
 
 - Added `logout`, `account`, `security`, `danger`, and `forgotPassword` entries to `EndpointPaths` / `DEFAULT_ENDPOINT_PATHS`, plus optional `providerName` config (`REDUCATES_ACCOUNT_SSO_PROVIDER_NAME`).

@@ -1,4 +1,4 @@
-import { hexFromBytes, utf8ToBytes } from "../bytes";
+import { hmacSha256Hex, utf8ToBytes } from "../bytes";
 import { timingSafeEqual } from "../flow/pkce";
 import { accountWebhookHeader, type HeaderSource } from "./headers";
 
@@ -25,18 +25,6 @@ export interface VerifyWebhookInput {
 }
 
 const SIGNATURE_PATTERN = /^sha256=[0-9a-f]{64}$/;
-
-async function hmacSha256Hex(secret: string, message: string): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    utf8ToBytes(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const mac = await crypto.subtle.sign("HMAC", key, utf8ToBytes(message));
-  return hexFromBytes(new Uint8Array(mac));
-}
 
 /**
  * Verifies an Reducates Account webhook delivery: `X-RAccount-Signature` must be

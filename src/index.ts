@@ -22,6 +22,7 @@ export {
   type DirectoryUser,
   type DirectoryUserPage,
   type IntrospectionResult,
+  type LauncherApp,
   type PingResult,
   type TokenPair,
   type UserInfo,
@@ -42,6 +43,7 @@ export {
   timingSafeEqual,
   type PkceChallengePair,
 } from "./flow/pkce";
+export { verifyLauncherAccessRequest, type VerifyLauncherAccessInput } from "./launcher/access";
 export { redact } from "./redact";
 export {
   parseRaccountWebhook,

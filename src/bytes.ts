@@ -26,6 +26,19 @@ export function hexFromBytes(bytes: Uint8Array): string {
   return hex;
 }
 
+/** Lowercase hex HMAC-SHA256 of the UTF-8 `message` under `secret` (Web Crypto). */
+export async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    utf8ToBytes(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const mac = await crypto.subtle.sign("HMAC", key, utf8ToBytes(message));
+  return hexFromBytes(new Uint8Array(mac));
+}
+
 export async function sha256Bytes(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return new Uint8Array(digest);

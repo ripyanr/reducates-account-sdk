@@ -56,6 +56,14 @@ export interface DirectoryUserPage {
   readonly nextCursor: string | null;
 }
 
+/** One product in the app launcher, as returned by `/oauth/launcher`. */
+export interface LauncherApp {
+  readonly key: string;
+  readonly name: string;
+  readonly url: string;
+  readonly icon: string;
+}
+
 /** Successful `/api/v1/ping` response. */
 export interface PingResult {
   readonly status: "ok";
@@ -165,6 +173,22 @@ function parseDirectoryUser(record: JsonRecord): DirectoryUser {
       : "active",
     updatedAt: str(record.updated_at) ?? "",
   };
+}
+
+/** `null` when the body has no `apps` list; incomplete entries are dropped. */
+export function parseLauncherApps(body: unknown): LauncherApp[] | null {
+  const apps = asRecord(body)?.apps;
+  if (!Array.isArray(apps)) return null;
+  return apps.flatMap((entry) => {
+    const record = asRecord(entry);
+    const key = str(record?.key);
+    const name = str(record?.name);
+    const url = str(record?.url);
+    const icon = str(record?.icon);
+    return key !== undefined && name !== undefined && url !== undefined && icon !== undefined
+      ? [{ key, name, url, icon }]
+      : [];
+  });
 }
 
 export function parseDirectoryPage(body: unknown): DirectoryUserPage {

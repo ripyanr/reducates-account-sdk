@@ -13,8 +13,8 @@ pnpm add @reducates-account/sdk   # or npm install @reducates-account/sdk / bun 
 
 | Subpath | What you get |
 |---|---|
-| `@reducates-account/sdk` | `createRaccountClient`, PKCE helpers, webhook verifier/parser, config + env loader, typed errors |
-| `@reducates-account/sdk/next` | `createRaccountRouter` (login / callback / logout / webhook route handlers), flow-cookie helpers, `SealedCookieSession` |
+| `@reducates-account/sdk` | `createRaccountClient`, PKCE helpers, webhook verifier/parser, launcher access verifier, config + env loader, typed errors |
+| `@reducates-account/sdk/next` | `createRaccountRouter` (login / callback / logout / webhook route handlers), app launcher handlers, flow-cookie helpers, `SealedCookieSession` |
 
 ---
 
@@ -195,6 +195,55 @@ Transport behavior (PHP-SDK parity): connection errors and 5xx are retried up to
 | `TokenExchangeFailedError` | 400/401 from the token/introspection endpoint (`.errorCode`, `.errorDescription`) | Check `errorCode` (`invalid_client` → credentials, `invalid_request` → bug); do not retry |
 | `UserInfoFailedError` | 401/403 from userinfo (`.status`) | Access token expired or scope missing → refresh or re-auth |
 
+## App launcher
+
+The `<reducates-launcher>` element, served by Reducates Account, lists the Reducates products the signed-in user can open. Your app provides two routes: one the element reads, and one Reducates Account probes to ask whether a user has access.
+
+**List route** (`src/app/api/raccount/launcher/route.ts`), called by the browser with your session:
+
+```ts
+import { loadRaccountConfigFromEnv } from "@reducates-account/sdk";
+import { createLauncherHandler } from "@reducates-account/sdk/next";
+
+export const GET = createLauncherHandler({
+  config: loadRaccountConfigFromEnv(),
+  getSub: async (request) => {
+    const session = await getSession(request);        // your session lookup
+    if (!session) return null;                        // guest: 401
+    return (await findRaccountId(session.userId)) ?? ""; // "": signed in, not linked
+  },
+});
+```
+
+It answers `200 { apps }`, `401` for guests, `200 { apps: [] }` without a linked identity, and `502 { apps: [] }` when Reducates Account cannot answer.
+
+**Access route** (`src/app/api/raccount/launcher/access/route.ts`), called by Reducates Account with a signed body. It needs no session, so exempt it from session and CSRF middleware:
+
+```ts
+import { loadRaccountConfigFromEnv } from "@reducates-account/sdk";
+import { createLauncherAccessHandler } from "@reducates-account/sdk/next";
+
+export const POST = createLauncherAccessHandler({
+  config: loadRaccountConfigFromEnv(),
+  resolvePath: async (sub) => {
+    const user = await findUserByRaccountId(sub);
+    if (user?.isBlocked) return null;                 // null: the product is hidden
+    return user?.isStaff ? "/dashboard" : "/portal";
+  },
+});
+```
+
+`resolvePath` also receives subjects that have never signed in to your app, so decide what they get. A path must start with a single `/` and contain no backslash or control characters; anything else counts as no access. The launcher is navigation only, so keep enforcing access in the app itself.
+
+**Element**, on pages for signed-in users. `client.launcherScriptUrl()` gives the script URL on the server (pass your CSP nonce to the script tag):
+
+```tsx
+<script src={client.launcherScriptUrl()} nonce={nonce} defer />
+<reducates-launcher src="/api/raccount/launcher" />   {/* optional: theme="light" | "dark" */}
+```
+
+Outside the `./next` handlers, `client.launcher(sub)` returns `LauncherApp[]` (`{ key, name, url, icon }`) with a single attempt and a 5 second timeout, and `verifyLauncherAccessRequest({ body, clientId, clientSecret })` returns `{ sub }`, or `null` for a bad signature or a timestamp more than 300 seconds off.
+
 ## PKCE helpers
 
 ```ts
@@ -327,4 +376,4 @@ do {
 
 Run `pnpm install --frozen-lockfile`, `pnpm test`, and `pnpm typecheck` from the release checkout. Run `npm pack --dry-run` to build and inspect the package. The archive should contain the root and `/next` entry points for both ESM and CommonJS, with their declarations.
 
-Stage `@reducates-account/sdk@0.4.0` from the verified checkout using `npm stage publish`. Review and approve the staged publish as a package maintainer. Once the public registry serves that version, test a clean installation before switching applications. Keep existing `reducates-account-sso` and `raccount-sso` releases available during migration.
+Stage `@reducates-account/sdk@0.5.0` from the verified checkout using `npm stage publish`. Review and approve the staged publish as a package maintainer. Once the public registry serves that version, test a clean installation before switching applications. Keep existing `reducates-account-sso` and `raccount-sso` releases available during migration.
