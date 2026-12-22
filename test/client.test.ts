@@ -90,8 +90,87 @@ describe("authorizationUrl", () => {
     const client = clientWith(vi.fn(async () => jsonResponse({})) as FetchImpl);
     const withPrompt = client.authorizationUrl({ state: "s", codeChallenge: "c", prompt: "login" });
     expect(withPrompt).toContain("&prompt=login");
+    const withCreate = client.authorizationUrl({ state: "s", codeChallenge: "c", prompt: "create" });
+    expect(withCreate).toContain("&prompt=create");
+    const withSilent = client.authorizationUrl({
+      state: "s",
+      codeChallenge: "c",
+      prompt: "none",
+      responseMode: "query",
+    });
+    expect(withSilent).toContain("&prompt=none");
+    expect(withSilent).toContain("&response_mode=query");
     const without = client.authorizationUrl({ state: "s", codeChallenge: "c", prompt: "" });
     expect(without).not.toContain("prompt=");
+    expect(without).not.toContain("response_mode=");
+  });
+});
+
+describe("accountUrl", () => {
+  it("returns the default account path when omitted or empty", () => {
+    const client = clientWith(vi.fn(async () => jsonResponse({})) as FetchImpl);
+    expect(client.accountUrl()).toBe("https://account.example.com/account");
+    expect(client.accountUrl("")).toBe("https://account.example.com/account");
+    expect(client.accountUrl("   ")).toBe("https://account.example.com/account");
+  });
+
+  it("normalizes a leading slash for custom paths", () => {
+    const client = clientWith(vi.fn(async () => jsonResponse({})) as FetchImpl);
+    expect(client.accountUrl("/account/security")).toBe("https://account.example.com/account/security");
+    expect(client.accountUrl("account/danger")).toBe("https://account.example.com/account/danger");
+  });
+});
+
+describe("buildSignedLogoutUrl", () => {
+  it("matches Golden Vector 1 (with post_logout_redirect_uri)", async () => {
+    const client = createRaccountClient({
+      serverUrl: "https://account.example.com",
+      clientId: "client-123",
+      clientSecret: "secret-abc",
+    });
+    const url = new URL(
+      await client.buildSignedLogoutUrl({
+        postLogoutRedirectUri: "https://app.other-domain.org/",
+        timestampSec: 1700000000,
+      }),
+    );
+    expect(url.origin + url.pathname).toBe("https://account.example.com/oauth/logout");
+    expect(url.searchParams.get("client_id")).toBe("client-123");
+    expect(url.searchParams.get("post_logout_redirect_uri")).toBe("https://app.other-domain.org/");
+    expect(url.searchParams.get("ts")).toBe("1700000000");
+    expect(url.searchParams.get("sig")).toBe("502428f958b7dfa26187d2ecd6bde0b5a81765bb64e9471ab1c2aeb3ed838d3c");
+  });
+
+  it("matches Golden Vector 2 (empty or omitted post_logout_redirect_uri)", async () => {
+    const client = createRaccountClient({
+      serverUrl: "https://account.example.com",
+      clientId: "client-123",
+      clientSecret: "secret-abc",
+    });
+    for (const postLogoutRedirectUri of ["", undefined]) {
+      const url = new URL(
+        await client.buildSignedLogoutUrl({
+          postLogoutRedirectUri,
+          timestampSec: 1700000000,
+        }),
+      );
+      expect(url.origin + url.pathname).toBe("https://account.example.com/oauth/logout");
+      expect(url.searchParams.get("client_id")).toBe("client-123");
+      expect(url.searchParams.has("post_logout_redirect_uri")).toBe(false);
+      expect(url.searchParams.get("ts")).toBe("1700000000");
+      expect(url.searchParams.get("sig")).toBe("46dc35bc375ea4ef76888c5a8c39beacd1f1a7298a0018c6dd7313fec406dfb9");
+    }
+  });
+
+  it("defaults timestampSec to current unix seconds", async () => {
+    const before = Math.floor(Date.now() / 1000);
+    const client = clientWith(vi.fn(async () => jsonResponse({})) as FetchImpl);
+    const url = new URL(await client.buildSignedLogoutUrl());
+    const after = Math.floor(Date.now() / 1000);
+    const ts = Number(url.searchParams.get("ts"));
+    expect(ts).toBeGreaterThanOrEqual(before);
+    expect(ts).toBeLessThanOrEqual(after);
+    expect(url.searchParams.get("sig")).toMatch(/^[0-9a-f]{64}$/);
   });
 });
 

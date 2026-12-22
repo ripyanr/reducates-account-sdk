@@ -1,3 +1,4 @@
+import { hexFromBytes, utf8ToBytes } from "../bytes";
 import { resolveConfig, type ResolvedConfig, type RaccountSsoOptions } from "../config";
 import { redact } from "../redact";
 import {
@@ -35,7 +36,17 @@ export interface DirectoryPageParams {
 export interface RaccountClient {
   ping(): Promise<PingResult>;
   /** Pure string builder — no network round-trip. */
-  authorizationUrl(params: { state: string; codeChallenge: string; prompt?: string; redirectUri?: string }): string;
+  authorizationUrl(params: {
+    state: string;
+    codeChallenge: string;
+    prompt?: string;
+    redirectUri?: string;
+    responseMode?: string;
+  }): string;
+  /** Pure string builder returning the IdP account URL (or a normalized path under the IdP origin). */
+  accountUrl(path?: string): string;
+  /** Builds a signed RP-initiated global single logout URL using Web Crypto HMAC-SHA256. */
+  buildSignedLogoutUrl(params?: { postLogoutRedirectUri?: string; timestampSec?: number }): Promise<string>;
   exchangeCode(code: string, verifier: string, redirectUri?: string): Promise<TokenPair>;
   refresh(refreshToken: string): Promise<TokenPair>;
   clientCredentialsToken(scope?: string): Promise<TokenPair>;
@@ -198,7 +209,7 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
       return { status: "ok" };
     },
 
-    authorizationUrl({ state, codeChallenge, prompt, redirectUri }): string {
+    authorizationUrl({ state, codeChallenge, prompt, redirectUri, responseMode }): string {
       const params = new URLSearchParams();
       params.set("response_type", "code");
       params.set("client_id", config.clientId);
@@ -210,7 +221,36 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
       params.set("code_challenge_method", "S256");
       const effectivePrompt = prompt ?? config.prompt;
       if (effectivePrompt) params.set("prompt", effectivePrompt);
+      if (responseMode) params.set("response_mode", responseMode);
       return `${serverUrl}${paths.authorize}?${params.toString()}`;
+    },
+
+    accountUrl(path?: string): string {
+      if (!path || path.trim() === "") return `${serverUrl}${paths.account}`;
+      const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+      return `${serverUrl}${normalizedPath}`;
+    },
+
+    async buildSignedLogoutUrl(params = {}): Promise<string> {
+      const ts = params.timestampSec ?? Math.floor(Date.now() / 1000);
+      const postLogout = params.postLogoutRedirectUri ?? "";
+      const payload = `logout\n${config.clientId}\n${postLogout}\n${ts}`;
+      const key = await crypto.subtle.importKey(
+        "raw",
+        utf8ToBytes(config.clientSecret),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"],
+      );
+      const mac = await crypto.subtle.sign("HMAC", key, utf8ToBytes(payload));
+      const sig = hexFromBytes(new Uint8Array(mac));
+
+      const query = new URLSearchParams();
+      query.set("client_id", config.clientId);
+      if (postLogout !== "") query.set("post_logout_redirect_uri", postLogout);
+      query.set("ts", String(ts));
+      query.set("sig", sig);
+      return `${serverUrl}${paths.logout}?${query.toString()}`;
     },
 
     async exchangeCode(code, verifier, redirectUri): Promise<TokenPair> {

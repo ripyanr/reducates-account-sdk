@@ -21,9 +21,20 @@ describe("resolveConfig", () => {
     expect(config.paths.token).toBe("/oauth/token");
     expect(config.paths.introspect).toBe("/oauth/introspect");
     expect(config.paths.revoke).toBe("/oauth/revoke");
+    expect(config.paths.logout).toBe("/oauth/logout");
+    expect(config.paths.account).toBe("/account");
+    expect(config.paths.security).toBe("/account/security");
+    expect(config.paths.danger).toBe("/account/danger");
+    expect(config.paths.forgotPassword).toBe("/forgot-password");
     expect(config.paths.userinfo).toBe("/api/v1/userinfo");
     expect(config.paths.ping).toBe("/api/v1/ping");
     expect(config.paths.directory).toBe("/api/v1/directory/users");
+    expect(config.providerName).toBe("Reducates Account");
+  });
+
+  it("trims custom providerName and falls back to default when blank", () => {
+    expect(resolveConfig({ ...BASE, providerName: "  Acme ID  " }).providerName).toBe("Acme ID");
+    expect(resolveConfig({ ...BASE, providerName: "   " }).providerName).toBe("Reducates Account");
   });
 
   it("strips a trailing slash from serverUrl", () => {
@@ -139,6 +150,33 @@ describe("loadRaccountConfigFromEnv", () => {
     expect(
       loadRaccountConfigFromEnv({ ...FULL_ENV, RACCOUNT_SSO_ALLOW_INSECURE: "0" }).allowInsecure,
     ).toBe(false);
+  });
+
+  it("reads providerName and fails fast when SERVER_URL is missing", () => {
+    expect(
+      loadRaccountConfigFromEnv({
+        ...FULL_ENV,
+        REDUCATES_ACCOUNT_SSO_PROVIDER_NAME: "  My IdP  ",
+      }).providerName,
+    ).toBe("My IdP");
+    expect(
+      loadRaccountConfigFromEnv({
+        ...FULL_ENV,
+        REDUCATES_ACCOUNT_SSO_PROVIDER_NAME: "   ",
+      }).providerName,
+    ).toBeUndefined();
+    expect(() =>
+      loadRaccountConfigFromEnv({
+        REDUCATES_ACCOUNT_SSO_CLIENT_ID: "client-id",
+        REDUCATES_ACCOUNT_SSO_CLIENT_SECRET: "client-secret",
+      }),
+    ).toThrow(ConfigurationInvalidError);
+    expect(() =>
+      loadRaccountConfigFromEnv({
+        REDUCATES_ACCOUNT_SSO_CLIENT_ID: "client-id",
+        REDUCATES_ACCOUNT_SSO_CLIENT_SECRET: "client-secret",
+      }),
+    ).toThrow(/REDUCATES_ACCOUNT_SSO_SERVER_URL/);
   });
 
   it("reads process.env when no env argument is given", () => {

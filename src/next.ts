@@ -23,3 +23,11 @@ export {
   type LoginFlowCookieValues,
 } from "./next/cookies";
 export { SealedCookieSession, type SealedSessionOptions } from "./next/session";
+export {
+  buildClearSilentCheckedCookie,
+  buildSilentCheckedCookie,
+  shouldAttemptSilentSso,
+  SILENT_SSO_COOKIES,
+  type SilentCheckedCookieOptions,
+  type SilentSsoCheckOptions,
+} from "./next/silent";

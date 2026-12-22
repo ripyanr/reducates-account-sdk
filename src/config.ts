@@ -6,6 +6,11 @@ export interface EndpointPaths {
   token: string;
   introspect: string;
   revoke: string;
+  logout: string;
+  account: string;
+  security: string;
+  danger: string;
+  forgotPassword: string;
   userinfo: string;
   ping: string;
   directory: string;
@@ -16,6 +21,11 @@ export const DEFAULT_ENDPOINT_PATHS: EndpointPaths = {
   token: "/oauth/token",
   introspect: "/oauth/introspect",
   revoke: "/oauth/revoke",
+  logout: "/oauth/logout",
+  account: "/account",
+  security: "/account/security",
+  danger: "/account/danger",
+  forgotPassword: "/forgot-password",
   userinfo: "/api/v1/userinfo",
   ping: "/api/v1/ping",
   directory: "/api/v1/directory/users",
@@ -40,6 +50,8 @@ export interface RaccountSsoOptions {
   scopes?: string[];
   /** Optional `prompt` parameter forwarded to the authorize endpoint. */
   prompt?: string;
+  /** Display name of the identity provider. Defaults to `"Reducates Account"`. */
+  providerName?: string;
   /**
    * Permit plain HTTP for local development. Only honored when the server URL host is
    * loopback (`localhost`, `127.x.x.x`, `::1`). Never enable in production.
@@ -57,6 +69,7 @@ export interface ResolvedConfig {
   readonly redirectUri?: string;
   readonly scopes: string[];
   readonly prompt?: string;
+  readonly providerName: string;
   readonly allowInsecure: boolean;
   readonly fetchImpl: typeof fetch;
   readonly http: Required<HttpOptions>;
@@ -111,6 +124,7 @@ export function resolveConfig(options: RaccountSsoOptions): ResolvedConfig {
     redirectUri: options.redirectUri,
     scopes: options.scopes && options.scopes.length > 0 ? [...options.scopes] : ["profile", "email"],
     prompt: options.prompt && options.prompt !== "" ? options.prompt : undefined,
+    providerName: options.providerName?.trim() || "Reducates Account",
     allowInsecure,
     fetchImpl: options.fetchImpl ?? fetch,
     http: {
@@ -135,6 +149,7 @@ export function resolveConfig(options: RaccountSsoOptions): ResolvedConfig {
  * | `REDUCATES_ACCOUNT_SSO_ALLOW_INSECURE` | no | `1`/`true`, dev only, loopback only |
  * | `REDUCATES_ACCOUNT_SSO_SCOPES` | no | space-separated |
  * | `REDUCATES_ACCOUNT_SSO_PROMPT` | no | forwarded to `/oauth/authorize` |
+ * | `REDUCATES_ACCOUNT_SSO_PROVIDER_NAME` | no | identity provider display name |
  */
 export function loadRaccountConfigFromEnv(
   env: Record<string, string | undefined> = process.env,
@@ -161,6 +176,7 @@ export function loadRaccountConfigFromEnv(
     redirectUri: get("REDIRECT_URI") || undefined,
     scopes: scopes ? scopes.split(/\s+/) : undefined,
     prompt: get("PROMPT") || undefined,
+    providerName: get("PROVIDER_NAME")?.trim() || undefined,
     allowInsecure,
   };
 }

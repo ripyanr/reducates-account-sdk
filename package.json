@@ -1,6 +1,6 @@
 {
   "name": "@reducates-account/sdk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Node.js/TypeScript SDK for Reducates Account SSO — OAuth 2.0 authorization code + PKCE client, webhook verifier, and Next.js App Router route handlers.",
   "type": "module",
   "license": "MIT",

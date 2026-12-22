@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 (2026-12-22)
+
+- Added `logout`, `account`, `security`, `danger`, and `forgotPassword` entries to `EndpointPaths` / `DEFAULT_ENDPOINT_PATHS`, plus optional `providerName` config (`REDUCATES_ACCOUNT_SSO_PROVIDER_NAME`).
+- Added `responseMode` support on `authorizationUrl`, `accountUrl(path?)`, and Edge-safe Web Crypto `buildSignedLogoutUrl({ postLogoutRedirectUri?, timestampSec? })` on `RaccountClient`.
+- Added `@reducates-account/sdk/next` silent SSO utilities (`SILENT_SSO_COOKIES`, `shouldAttemptSilentSso`, `buildSilentCheckedCookie`, `buildClearSilentCheckedCookie`).
+- Extended `createRaccountRouter` and `createReducatesAccountRouter` with `GET …/register` (`prompt=create`), `GET …/silent` (`prompt=none&response_mode=query`), clean silent `login_required` callback handling, and signed global `POST …/logout`.
+
 ## 0.1.0 (2026-09-14)
 
 Initial release.

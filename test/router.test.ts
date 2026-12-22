@@ -213,13 +213,18 @@ describe("GET /api/raccount/callback", () => {
     expect(new URLSearchParams(String(tokenCall[1]?.body ?? "")).get("redirect_uri")).toBe(CONFIG.redirectUri);
   });
 
-  it("clears the single-use state and verifier cookies on every outcome", async () => {
+  it("clears the single-use state and verifier cookies and checked cookie on success", async () => {
     const impl = makeBackendMock();
     const { router } = makeRouter(impl);
     const flow = await loginAndGetFlow(router);
     const response = await router.GET(callbackRequest(flow.state, flow.verifier, `?code=abc&state=${flow.state}`));
     const clears = setCookieLines(response).filter((line) => line.includes("Max-Age=0"));
-    expect(clears.map((line) => line.split("=")[0])).toEqual(["raccount_sso_state", "raccount_sso_verifier", "raccount_sso_return_to"]);
+    expect(clears.map((line) => line.split("=")[0])).toEqual([
+      "raccount_sso_state",
+      "raccount_sso_verifier",
+      "raccount_sso_return_to",
+      "raccount_sso_checked",
+    ]);
   });
 
   it("rejects a mismatched state", async () => {
@@ -289,10 +294,126 @@ describe("GET /api/raccount/callback", () => {
     );
     expect(response.headers.get("location")).toBe("/dashboard");
   });
+
+  it("handles silent login_required cleanly with checked cookie and no warning", async () => {
+    const impl = makeBackendMock();
+    const onLogin = vi.fn();
+    const router = createRaccountRouter({
+      config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch },
+      onLogin,
+      redirects: { afterLogin: "/home", onError: "/auth/sso-error" },
+      silentCooldownSec: 180,
+    });
+    const response = await router.GET(
+      new Request("https://app.example.com/api/raccount/callback?error=login_required&state=s1", {
+        headers: {
+          cookie: [
+            "raccount_sso_state=s1",
+            "raccount_sso_verifier=v1",
+            `raccount_sso_return_to=${encodeURIComponent("/pricing")}`,
+            "raccount_sso_silent=1",
+            "raccount_sso_epoch=epoch-42",
+          ].join("; "),
+        },
+      }),
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/pricing");
+    expect(onLogin).not.toHaveBeenCalled();
+    expect(warnSpy).not.toHaveBeenCalled();
+
+    const lines = setCookieLines(response);
+    expect(lines.some((line) => line.startsWith("raccount_sso_silent=") && line.includes("Max-Age=0"))).toBe(true);
+    const checked = lines.find((line) => line.startsWith("raccount_sso_checked="));
+    expect(checked).toBeDefined();
+    expect(checked).toContain("raccount_sso_checked=epoch-42");
+    expect(checked).toContain("Max-Age=180");
+    expect(checked).toContain("Path=/");
+    expect(checked).toContain("HttpOnly");
+    expect(checked).toContain("SameSite=Lax");
+    expect(checked).toContain("Secure");
+    expect(checked).not.toContain("Domain=");
+  });
+
+  it("falls back to checked=0 and afterLogin when hint and returnTo are absent on silent login_required", async () => {
+    const impl = makeBackendMock();
+    const router = createRaccountRouter({
+      config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch },
+      onLogin: vi.fn(),
+      redirects: { afterLogin: "/home", onError: "/auth/sso-error" },
+    });
+    const response = await router.GET(
+      new Request("https://app.example.com/api/raccount/callback?error=login_required&state=s1", {
+        headers: { cookie: "raccount_sso_silent=1" },
+      }),
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/home");
+    const checked = setCookieLines(response).find((line) => line.startsWith("raccount_sso_checked="));
+    expect(checked).toContain("raccount_sso_checked=0");
+    expect(checked).toContain("Max-Age=300");
+  });
+
+  it("redirects login_required without silent cookie to onError", async () => {
+    const impl = makeBackendMock();
+    const router = createRaccountRouter({
+      config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch },
+      onLogin: vi.fn(),
+      redirects: { afterLogin: "/home", onError: "/auth/sso-error" },
+    });
+    const response = await router.GET(
+      new Request("https://app.example.com/api/raccount/callback?error=login_required&state=s1"),
+    );
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/auth/sso-error");
+    expect(warnSpy).toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/raccount/register and GET /api/raccount/silent", () => {
+  it("redirects /register with prompt=create and flow cookies", async () => {
+    const router = createRaccountRouter({
+      config: { ...CONFIG, fetchImpl: makeBackendMock() as unknown as typeof fetch },
+      onLogin: vi.fn(),
+    });
+    const response = await router.GET(new Request("https://app.example.com/api/raccount/register?next=%2Fwelcome"));
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get("location")!);
+    expect(location.searchParams.get("prompt")).toBe("create");
+    expect(location.searchParams.get("response_mode")).toBeNull();
+    const cookies = cookiesOf(response);
+    expect(cookies.raccount_sso_state).toMatch(/^[0-9a-f]{64}$/);
+    expect(cookies.raccount_sso_verifier).toMatch(/^[A-Za-z0-9_-]{86}$/);
+    expect(cookies.raccount_sso_return_to).toBe("/welcome");
+    expect(cookies.raccount_sso_silent).toBeUndefined();
+  });
+
+  it("redirects /silent with prompt=none, response_mode=query, and host-only silent cookie", async () => {
+    const router = createRaccountRouter({
+      config: { ...CONFIG, fetchImpl: makeBackendMock() as unknown as typeof fetch },
+      onLogin: vi.fn(),
+      cookies: { domain: "app.example.com" },
+    });
+    const response = await router.GET(new Request("https://app.example.com/api/raccount/silent?next=%2Fdashboard"));
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get("location")!);
+    expect(location.searchParams.get("prompt")).toBe("none");
+    expect(location.searchParams.get("response_mode")).toBe("query");
+    const lines = setCookieLines(response);
+    const silentLine = lines.find((line) => line.startsWith("raccount_sso_silent="));
+    expect(silentLine).toBeDefined();
+    expect(silentLine).toContain("raccount_sso_silent=1");
+    expect(silentLine).toContain("Path=/api/raccount");
+    expect(silentLine).toContain("HttpOnly");
+    expect(silentLine).toContain("SameSite=Lax");
+    expect(silentLine).toContain("Secure");
+    expect(silentLine).not.toContain("Domain=");
+    expect(cookiesOf(response).raccount_sso_return_to).toBe("/dashboard");
+  });
 });
 
 describe("POST /api/raccount/logout", () => {
-  it("revokes both tokens best-effort, calls onLogout, clears cookies, redirects", async () => {
+  it("revokes both tokens best-effort, calls onLogout, sets checked=0, and redirects to signed global logout URL by default", async () => {
     const impl = makeBackendMock();
     const onLogout = vi.fn();
     const onGetTokens = vi.fn(async () => ({ accessToken: "at-1", refreshToken: "rt-1" }));
@@ -302,11 +423,17 @@ describe("POST /api/raccount/logout", () => {
       onLogout,
       onGetTokens,
       redirects: { afterLogout: "/bye" },
+      postLogoutRedirectUri: "https://app.example.com/bye",
     });
 
     const response = await router.POST(new Request("https://app.example.com/api/raccount/logout", { method: "POST" }));
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe("/bye");
+    const location = new URL(response.headers.get("location")!);
+    expect(location.origin + location.pathname).toBe("https://account.example.com/oauth/logout");
+    expect(location.searchParams.get("client_id")).toBe("client-id");
+    expect(location.searchParams.get("post_logout_redirect_uri")).toBe("https://app.example.com/bye");
+    expect(location.searchParams.get("ts")).toMatch(/^\d+$/);
+    expect(location.searchParams.get("sig")).toMatch(/^[0-9a-f]{64}$/);
 
     const revokeCalls = impl.mock.calls.filter((call) => String(call[0]).endsWith("/oauth/revoke")) as unknown as FetchCall[];
     expect(revokeCalls).toHaveLength(2);
@@ -314,7 +441,30 @@ describe("POST /api/raccount/logout", () => {
     expect(hints).toEqual(["refresh_token", "access_token"]);
     expect(onLogout).toHaveBeenCalledOnce();
     expect(onGetTokens).toHaveBeenCalledOnce();
-    expect(setCookieLines(response).some((line) => line.includes("Max-Age=0"))).toBe(true);
+    const lines = setCookieLines(response);
+    expect(lines.some((line) => line.includes("Max-Age=0"))).toBe(true);
+    const checked = lines.find((line) => line.startsWith("raccount_sso_checked="));
+    expect(checked).toContain("raccount_sso_checked=0");
+    expect(checked).toContain("Path=/");
+    expect(checked).not.toContain("Domain=");
+  });
+
+  it("redirects to afterLogout and still sets checked=0 when globalLogout is false", async () => {
+    const impl = makeBackendMock();
+    const onLogout = vi.fn();
+    const router = createRaccountRouter({
+      config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch },
+      onLogin: vi.fn(),
+      onLogout,
+      globalLogout: false,
+      redirects: { afterLogout: "/bye" },
+    });
+
+    const response = await router.POST(new Request("https://app.example.com/api/raccount/logout", { method: "POST" }));
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/bye");
+    expect(onLogout).toHaveBeenCalledOnce();
+    expect(setCookieLines(response).some((line) => line.startsWith("raccount_sso_checked=0"))).toBe(true);
   });
 
   it("tolerates revoke transport failures and logs a warning", async () => {
@@ -501,6 +651,8 @@ describe("routing", () => {
 
   it("returns 405 for wrong methods", async () => {
     expect((await router.POST(new Request("https://app.example.com/api/raccount/login", { method: "POST" }))).status).toBe(405);
+    expect((await router.POST(new Request("https://app.example.com/api/raccount/register", { method: "POST" }))).status).toBe(405);
+    expect((await router.POST(new Request("https://app.example.com/api/raccount/silent", { method: "POST" }))).status).toBe(405);
     expect((await router.POST(new Request("https://app.example.com/api/raccount/callback", { method: "POST" }))).status).toBe(405);
     expect((await router.GET(new Request("https://app.example.com/api/raccount/logout"))).status).toBe(405);
   });
@@ -529,4 +681,19 @@ it("starts login on the branded path with the registered callback", async () => 
   expect(response.status).toBe(302);
   expect(new URL(response.headers.get("location")!).searchParams.get("redirect_uri")).toBe(redirectUri);
   expect(response.headers.get("set-cookie")).toContain("Path=/api/reducates-account");
+
+  const registerResponse = await router.GET(new Request("https://app.example.com/api/reducates-account/register"));
+  expect(registerResponse.status).toBe(302);
+  expect(new URL(registerResponse.headers.get("location")!).searchParams.get("prompt")).toBe("create");
+
+  const silentResponse = await router.GET(new Request("https://app.example.com/api/reducates-account/silent"));
+  expect(silentResponse.status).toBe(302);
+  const silentLocation = new URL(silentResponse.headers.get("location")!);
+  expect(silentLocation.searchParams.get("prompt")).toBe("none");
+  expect(silentLocation.searchParams.get("response_mode")).toBe("query");
+  expect(
+    setCookieLines(silentResponse).some(
+      (line) => line.startsWith("raccount_sso_silent=1") && line.includes("Path=/api/reducates-account"),
+    ),
+  ).toBe(true);
 });

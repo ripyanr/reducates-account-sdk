@@ -18,12 +18,24 @@ import {
   appendSetCookies,
   buildClearFlowCookies,
   buildFlowCookies,
+  parseCookies,
   readFlowCookies,
+  serializeCookie,
   type FlowCookieOptions,
 } from "./cookies";
+import {
+  buildClearSilentCheckedCookie,
+  buildSilentCheckedCookie,
+  SILENT_SSO_COOKIES,
+  type SilentCheckedCookieOptions,
+} from "./silent";
+
+const SILENT_FLOW_COOKIE_NAME = "raccount_sso_silent";
 
 export interface RaccountRouterPaths {
   login?: string;
+  register?: string;
+  silent?: string;
   callback?: string;
   logout?: string;
   webhook?: string;
@@ -31,6 +43,8 @@ export interface RaccountRouterPaths {
 
 const DEFAULT_PATHS: Required<RaccountRouterPaths> = {
   login: "/api/raccount/login",
+  register: "/api/raccount/register",
+  silent: "/api/raccount/silent",
   callback: "/api/raccount/callback",
   logout: "/api/raccount/logout",
   webhook: "/api/raccount/webhook",
@@ -75,6 +89,17 @@ export interface RaccountRouterOptions {
     toleranceSec?: number;
   };
   paths?: RaccountRouterPaths;
+  /** Redirect to the signed IdP global logout URL on POST logout. Defaults to `true`. */
+  globalLogout?: boolean;
+  /** Registered post-logout redirect URI passed to the signed IdP logout endpoint. */
+  postLogoutRedirectUri?: string;
+  /** Cooldown lifetime (seconds) for the silent SSO checked cookie. Defaults to `300`. */
+  silentCooldownSec?: number;
+  /** Custom cookie names for the silent SSO checked and epoch hint cookies. */
+  silentCookieNames?: {
+    checked?: string;
+    hint?: string;
+  };
 }
 
 export interface RaccountRouter {
@@ -87,22 +112,10 @@ export interface RaccountRouter {
  * (`src/app/api/raccount/[...raccount]/route.ts`), based only on standard
  * `Request`/`Response` — runs on Node, Bun, and Edge runtimes.
  *
- * Routes (defaults): `GET …/login`, `GET …/callback`, `POST …/logout`, `POST …/webhook`.
+ * Routes (defaults): `GET …/login`, `GET …/register`, `GET …/silent`, `GET …/callback`, `POST …/logout`, `POST …/webhook`.
  */
 export function createRaccountRouter(options: RaccountRouterOptions): RaccountRouter {
-  const { serverUrl, clientId, clientSecret, redirectUri, scopes, prompt, allowInsecure, fetchImpl, http } =
-    resolveConfig(options.config);
-  const client: RaccountClient = createRaccountClient({
-    serverUrl,
-    clientId,
-    clientSecret,
-    redirectUri,
-    scopes,
-    prompt,
-    allowInsecure,
-    fetchImpl,
-    http,
-  });
+  const client: RaccountClient = createRaccountClient(resolveConfig(options.config));
 
   const redirects = {
     afterLogin: options.redirects?.afterLogin ?? "/",
@@ -111,6 +124,10 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
   };
   const paths = { ...DEFAULT_PATHS, ...options.paths };
   const webhook = options.webhook;
+  const globalLogout = options.globalLogout ?? true;
+  const silentCooldownSec = options.silentCooldownSec ?? 300;
+  const checkedCookieName = options.silentCookieNames?.checked ?? SILENT_SSO_COOKIES.checked;
+  const hintCookieName = options.silentCookieNames?.hint ?? SILENT_SSO_COOKIES.hint;
 
   function cookieOptionsFor(url: URL): FlowCookieOptions {
     const cookiePath = paths.callback.slice(0, paths.callback.lastIndexOf("/")) || "/";
@@ -145,7 +162,19 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
     return fallback;
   }
 
-  async function handleLogin(request: Request): Promise<Response> {
+  function silentCheckedCookieOptionsFor(cookieOptions: FlowCookieOptions): SilentCheckedCookieOptions {
+    return {
+      maxAgeSec: silentCooldownSec,
+      secure: cookieOptions.secure,
+      sameSite: cookieOptions.sameSite,
+      cookieName: checkedCookieName,
+    };
+  }
+
+  async function startAuthorize(
+    request: Request,
+    extra: { prompt?: string; responseMode?: string; silent?: boolean } = {},
+  ): Promise<Response> {
     const url = new URL(request.url);
     const state = createState();
     const { verifier, challenge } = await createPkceChallengePair();
@@ -154,22 +183,58 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
     const returnTo = requested ? sanitizeReturnTo(requested, url, redirects.afterLogin) : redirects.afterLogin;
     const storeReturnTo = requested !== null && returnTo !== redirects.afterLogin ? returnTo : undefined;
 
-    const cookies = buildFlowCookies({ state, verifier, returnTo: storeReturnTo }, cookieOptionsFor(url));
-    return redirect(client.authorizationUrl({ state, codeChallenge: challenge }), cookies);
+    const cookieOptions = cookieOptionsFor(url);
+    const cookies = buildFlowCookies({ state, verifier, returnTo: storeReturnTo }, cookieOptions);
+    if (extra.silent) {
+      cookies.push(serializeCookie(SILENT_FLOW_COOKIE_NAME, "1", { ...cookieOptions, domain: undefined }));
+    }
+    return redirect(
+      client.authorizationUrl({
+        state,
+        codeChallenge: challenge,
+        prompt: extra.prompt,
+        responseMode: extra.responseMode,
+      }),
+      cookies,
+    );
+  }
+
+  async function handleLogin(request: Request): Promise<Response> {
+    return startAuthorize(request);
+  }
+
+  async function handleRegister(request: Request): Promise<Response> {
+    return startAuthorize(request, { prompt: "create" });
+  }
+
+  async function handleSilent(request: Request): Promise<Response> {
+    return startAuthorize(request, { prompt: "none", responseMode: "query", silent: true });
   }
 
   async function handleCallback(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const cookieOptions = cookieOptionsFor(url);
+    const parsedCookies = parseCookies(request.headers.get("cookie"));
+    const hasSilentCookie = Object.hasOwn(parsedCookies, SILENT_FLOW_COOKIE_NAME);
+    const isSilent = parsedCookies[SILENT_FLOW_COOKIE_NAME] === "1";
     const clearCookies = buildClearFlowCookies(cookieOptions);
+    if (hasSilentCookie) {
+      clearCookies.push(serializeCookie(SILENT_FLOW_COOKIE_NAME, "", { ...cookieOptions, domain: undefined, maxAge: 0 }));
+    }
+    const checkedCookieOptions = silentCheckedCookieOptionsFor(cookieOptions);
+    const flow = readFlowCookies(request);
 
     const providerError = url.searchParams.get("error");
     if (providerError) {
+      if (providerError === "login_required" && isSilent) {
+        const hintValue = parsedCookies[hintCookieName] || "0";
+        const target = sanitizeReturnTo(flow.returnTo ?? null, url, redirects.afterLogin);
+        return redirect(target, [...clearCookies, buildSilentCheckedCookie(hintValue, checkedCookieOptions)]);
+      }
       console.warn(`@reducates-account/sdk: authorize endpoint returned an error (${redact(providerError)}); redirecting to ${redirects.onError}.`);
       return redirect(redirects.onError, clearCookies);
     }
 
-    const flow = readFlowCookies(request);
     const providedState = url.searchParams.get("state") ?? "";
     const stateMatches =
       typeof flow.state === "string" &&
@@ -193,7 +258,7 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
 
       const target = sanitizeReturnTo(flow.returnTo ?? null, url, redirects.afterLogin);
       const headers = new Headers({ location: target });
-      appendSetCookies(headers, clearCookies);
+      appendSetCookies(headers, [...clearCookies, buildClearSilentCheckedCookie(checkedCookieOptions)]);
       if (loginResponse instanceof Response) {
         appendSetCookies(headers, loginResponse.headers.getSetCookie());
       }
@@ -232,7 +297,18 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
     }
 
     await options.onLogout?.(request);
-    return redirect(redirects.afterLogout, buildClearFlowCookies(cookieOptionsFor(url)));
+    const cookieOptions = cookieOptionsFor(url);
+    const parsedCookies = parseCookies(request.headers.get("cookie"));
+    const cookies = buildClearFlowCookies(cookieOptions);
+    if (Object.hasOwn(parsedCookies, SILENT_FLOW_COOKIE_NAME)) {
+      cookies.push(serializeCookie(SILENT_FLOW_COOKIE_NAME, "", { ...cookieOptions, domain: undefined, maxAge: 0 }));
+    }
+    cookies.push(buildSilentCheckedCookie("0", silentCheckedCookieOptionsFor(cookieOptions)));
+
+    const location = globalLogout
+      ? await client.buildSignedLogoutUrl({ postLogoutRedirectUri: options.postLogoutRedirectUri })
+      : redirects.afterLogout;
+    return redirect(location, cookies);
   }
 
   async function handleWebhook(request: Request): Promise<Response> {
@@ -295,6 +371,8 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
     const methodNotAllowed = () => new Response(null, { status: 405, headers: { allow: method === "GET" ? "POST" : "GET" } });
 
     if (pathname === paths.login) return method === "GET" ? handleLogin(request) : methodNotAllowed();
+    if (pathname === paths.register) return method === "GET" ? handleRegister(request) : methodNotAllowed();
+    if (pathname === paths.silent) return method === "GET" ? handleSilent(request) : methodNotAllowed();
     if (pathname === paths.callback) return method === "GET" ? handleCallback(request) : methodNotAllowed();
     if (pathname === paths.logout) return method === "POST" ? handleLogout(request) : methodNotAllowed();
     if (pathname === paths.webhook) return method === "POST" ? handleWebhook(request) : methodNotAllowed();
@@ -313,6 +391,8 @@ export function createReducatesAccountRouter(options: RaccountRouterOptions): Ra
     ...options,
     paths: {
       login: "/api/reducates-account/login",
+      register: "/api/reducates-account/register",
+      silent: "/api/reducates-account/silent",
       callback: "/api/reducates-account/callback",
       logout: "/api/reducates-account/logout",
       webhook: "/api/reducates-account/webhook",

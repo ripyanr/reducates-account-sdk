@@ -327,4 +327,4 @@ do {
 
 Run `pnpm install --frozen-lockfile`, `pnpm test`, and `pnpm typecheck` from the release checkout. Run `npm pack --dry-run` to build and inspect the package. The archive should contain the root and `/next` entry points for both ESM and CommonJS, with their declarations.
 
-Stage `@reducates-account/sdk@0.3.0` from the verified checkout using `npm stage publish`. Review and approve the staged publish as a package maintainer. Once the public registry serves that version, test a clean installation before switching applications. Keep existing `reducates-account-sso` and `raccount-sso` releases available during migration.
+Stage `@reducates-account/sdk@0.4.0` from the verified checkout using `npm stage publish`. Review and approve the staged publish as a package maintainer. Once the public registry serves that version, test a clean installation before switching applications. Keep existing `reducates-account-sso` and `raccount-sso` releases available during migration.
