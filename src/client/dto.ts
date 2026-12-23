@@ -62,6 +62,7 @@ export interface LauncherApp {
   readonly name: string;
   readonly url: string;
   readonly icon: string;
+  readonly section?: string;
 }
 
 /** Successful `/api/v1/ping` response. */
@@ -185,8 +186,9 @@ export function parseLauncherApps(body: unknown): LauncherApp[] | null {
     const name = str(record?.name);
     const url = str(record?.url);
     const icon = str(record?.icon);
+    const section = str(record?.section)?.trim();
     return key !== undefined && name !== undefined && url !== undefined && icon !== undefined
-      ? [{ key, name, url, icon }]
+      ? [{ key, name, url, icon, ...(section ? { section } : {}) }]
       : [];
   });
 }
