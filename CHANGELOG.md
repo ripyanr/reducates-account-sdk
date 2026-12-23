@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 (2026-12-23)
+
+- **Breaking:** every `raccount` name is now `reducatesAccount` / `reducates-account`, with no aliases for the old names:
+  - `createRaccountClient`, `createRaccountRouter`, `loadRaccountConfigFromEnv`, `parseRaccountWebhook` and `verifyRaccountWebhook` are now `createReducatesAccountClient`, `createReducatesAccountRouter`, `loadReducatesAccountConfigFromEnv`, `parseReducatesAccountWebhook` and `verifyReducatesAccountWebhook`.
+  - `RaccountError`, `RACCOUNT_EVENT_TYPES` and all `Raccount*` types are now `ReducatesAccountError`, `REDUCATES_ACCOUNT_EVENT_TYPES` and `ReducatesAccount*`.
+  - Default router paths moved from `/api/raccount/*` to `/api/reducates-account/*`. Register the new redirect URI and webhook URL before deploying.
+  - Cookies `raccount_sso_*` are now `reducates_account_sso_*`. The hint cookie must match the name set on the Reducates Account server.
+- **Breaking:** removed the `RACCOUNT_SSO_*` environment fallbacks and support for `X-RAccount-*` webhook headers.
+
 ## 0.5.0 (2026-12-22)
 
 - Added app launcher support: `client.launcher(sub)` (`POST /oauth/launcher`, one attempt, 5 s timeout), `client.launcherScriptUrl()`, the `LauncherApp` type and `verifyLauncherAccessRequest`.

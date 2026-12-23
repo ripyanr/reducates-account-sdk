@@ -16,8 +16,8 @@ function navRequest(path = "/dashboard", init: RequestInit = {}): Request {
 describe("SILENT_SSO_COOKIES", () => {
   it("exports the frozen cookie names", () => {
     expect(SILENT_SSO_COOKIES).toEqual({
-      checked: "raccount_sso_checked",
-      hint: "raccount_sso_epoch",
+      checked: "reducates_account_sso_checked",
+      hint: "reducates_account_sso_epoch",
     });
   });
 });
@@ -25,7 +25,7 @@ describe("SILENT_SSO_COOKIES", () => {
 describe("buildSilentCheckedCookie / buildClearSilentCheckedCookie", () => {
   it("builds a host-only HttpOnly SameSite=Lax cookie with default 300s TTL", () => {
     const cookie = buildSilentCheckedCookie("0");
-    expect(cookie).toContain("raccount_sso_checked=0");
+    expect(cookie).toContain("reducates_account_sso_checked=0");
     expect(cookie).toContain("Max-Age=300");
     expect(cookie).toContain("Path=/");
     expect(cookie).toContain("HttpOnly");
@@ -85,14 +85,14 @@ describe("shouldAttemptSilentSso", () => {
     "/api",
     "/api/users",
     "/_next/static/chunk.js",
-    "/raccount",
-    "/raccount/login",
+    "/reducates-account",
+    "/reducates-account/login",
     "/reducates-account",
     "/reducates-account/callback",
     "/login",
     "/register",
     "/auth/sso-error",
-    "/webhooks/raccount",
+    "/webhooks/reducates-account",
     "/internal/ping",
     "/health",
     "/up",
@@ -181,7 +181,7 @@ describe("shouldAttemptSilentSso", () => {
 
   it("skips during active cooldown when checked cookie is set and hint matches or is absent", () => {
     expect(
-      shouldAttemptSilentSso(navRequest("/dashboard", { headers: { cookie: "raccount_sso_checked=0" } })),
+      shouldAttemptSilentSso(navRequest("/dashboard", { headers: { cookie: "reducates_account_sso_checked=0" } })),
     ).toBe(false);
     expect(
       shouldAttemptSilentSso(
@@ -191,7 +191,7 @@ describe("shouldAttemptSilentSso", () => {
     expect(
       shouldAttemptSilentSso(
         navRequest("/dashboard", {
-          headers: { cookie: "raccount_sso_checked=epoch-a; raccount_sso_epoch=epoch-a" },
+          headers: { cookie: "reducates_account_sso_checked=epoch-a; reducates_account_sso_epoch=epoch-a" },
         }),
       ),
     ).toBe(false);
@@ -201,14 +201,14 @@ describe("shouldAttemptSilentSso", () => {
     expect(
       shouldAttemptSilentSso(
         navRequest("/dashboard", {
-          headers: { cookie: "raccount_sso_checked=epoch-a; raccount_sso_epoch=epoch-b" },
+          headers: { cookie: "reducates_account_sso_checked=epoch-a; reducates_account_sso_epoch=epoch-b" },
         }),
       ),
     ).toBe(true);
     expect(
       shouldAttemptSilentSso(
         navRequest("/dashboard", {
-          headers: { cookie: "raccount_sso_checked=0; raccount_sso_epoch=epoch-b" },
+          headers: { cookie: "reducates_account_sso_checked=0; reducates_account_sso_epoch=epoch-b" },
         }),
       ),
     ).toBe(true);

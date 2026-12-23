@@ -11,11 +11,11 @@ import {
 describe("serializeCookie", () => {
   it("emits httpOnly, SameSite=Lax, Max-Age, and Path by default", () => {
     const cookie = serializeCookie(FLOW_COOKIE_NAMES.state, "abc");
-    expect(cookie).toContain("raccount_sso_state=abc");
+    expect(cookie).toContain("reducates_account_sso_state=abc");
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("SameSite=Lax");
     expect(cookie).toContain("Max-Age=600");
-    expect(cookie).toContain("Path=/api/raccount");
+    expect(cookie).toContain("Path=/api/reducates-account");
     expect(cookie).not.toContain("Secure");
   });
 
@@ -45,9 +45,9 @@ describe("flow cookies", () => {
   it("builds the state, verifier, and returnTo cookies", () => {
     const cookies = buildFlowCookies({ state: "s", verifier: "v", returnTo: "/dash" });
     expect(cookies).toHaveLength(3);
-    expect(cookies[0]).toContain("raccount_sso_state=s");
-    expect(cookies[1]).toContain("raccount_sso_verifier=v");
-    expect(cookies[2]).toContain("raccount_sso_return_to=%2Fdash");
+    expect(cookies[0]).toContain("reducates_account_sso_state=s");
+    expect(cookies[1]).toContain("reducates_account_sso_verifier=v");
+    expect(cookies[2]).toContain("reducates_account_sso_return_to=%2Fdash");
   });
 
   it("omits the returnTo cookie when absent", () => {
@@ -64,14 +64,14 @@ describe("flow cookies", () => {
   });
 
   it("round-trips through readFlowCookies", () => {
-    const request = new Request("https://app.example.com/api/raccount/callback", {
+    const request = new Request("https://app.example.com/api/reducates-account/callback", {
       headers: { cookie: buildFlowCookies({ state: "s1", verifier: "v1", returnTo: "/x" }).join("; ") },
     });
     expect(readFlowCookies(request)).toEqual({ state: "s1", verifier: "v1", returnTo: "/x" });
   });
 
   it("returns partial values when cookies are missing", () => {
-    const request = new Request("https://app.example.com/api/raccount/callback", {
+    const request = new Request("https://app.example.com/api/reducates-account/callback", {
       headers: { cookie: `${FLOW_COOKIE_NAMES.state}=only` },
     });
     expect(readFlowCookies(request)).toEqual({ state: "only" });

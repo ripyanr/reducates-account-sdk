@@ -1,5 +1,5 @@
 import { hexFromBytes, utf8ToBytes } from "../bytes";
-import { resolveConfig, type ResolvedConfig, type RaccountSsoOptions } from "../config";
+import { resolveConfig, type ResolvedConfig, type ReducatesAccountSsoOptions } from "../config";
 import { redact } from "../redact";
 import {
   parseIntrospectionResult,
@@ -33,9 +33,9 @@ export interface DirectoryPageParams {
 
 /**
  * Framework-agnostic Reducates Account client. Every method is async and throws a typed
- * `RaccountError` subtype — see `src/client/errors.ts` for the full mapping.
+ * `ReducatesAccountError` subtype — see `src/client/errors.ts` for the full mapping.
  */
-export interface RaccountClient {
+export interface ReducatesAccountClient {
   ping(): Promise<PingResult>;
   /** Pure string builder — no network round-trip. */
   authorizationUrl(params: {
@@ -63,7 +63,7 @@ export interface RaccountClient {
   launcherScriptUrl(): string;
 }
 
-function isResolvedConfig(options: RaccountSsoOptions | ResolvedConfig): options is ResolvedConfig {
+function isResolvedConfig(options: ReducatesAccountSsoOptions | ResolvedConfig): options is ResolvedConfig {
   return "paths" in options && "http" in options && "fetchImpl" in options;
 }
 
@@ -96,10 +96,10 @@ async function readJson(response: Response): Promise<Record<string, unknown> | n
 }
 
 /**
- * Creates an Reducates Account API client. Accepts raw options (validated immediately, so
+ * Creates a Reducates Account API client. Accepts raw options (validated immediately, so
  * configuration mistakes surface before the first request) or a pre-resolved config.
  */
-export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfig): RaccountClient {
+export function createReducatesAccountClient(options: ReducatesAccountSsoOptions | ResolvedConfig): ReducatesAccountClient {
   const config: ResolvedConfig = isResolvedConfig(options) ? options : resolveConfig(options);
   const { serverUrl, paths, http } = config;
 
@@ -128,7 +128,7 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
           continue;
         }
         const reason = error instanceof Error ? error.message : String(error);
-        console.warn(`raccount-sso: ${context} could not reach the server (${reason}).`);
+        console.warn(`reducates-account-sso: ${context} could not reach the server (${reason}).`);
         throw new RequestFailedError(`Could not reach the Reducates Account server: ${reason}`);
       }
 
@@ -146,7 +146,7 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
         }
         const requestId = response.headers.get("x-request-id");
         console.warn(
-          `raccount-sso: ${context} failed (HTTP ${response.status}, request id ${requestId ?? "n/a"}).`,
+          `reducates-account-sso: ${context} failed (HTTP ${response.status}, request id ${requestId ?? "n/a"}).`,
         );
         throw new RequestFailedError(`Reducates Account server error (HTTP ${response.status}).`, {
           status: response.status,
@@ -363,7 +363,7 @@ export function createRaccountClient(options: RaccountSsoOptions | ResolvedConfi
       );
       if (!response.ok) {
         console.warn(
-          `raccount-sso: directory fetch failed (HTTP ${response.status}, token ${redact(accessToken)}).`,
+          `reducates-account-sso: directory fetch failed (HTTP ${response.status}, token ${redact(accessToken)}).`,
         );
         throw new RequestFailedError(`Reducates Account directory request failed (HTTP ${response.status}).`, {
           status: response.status,

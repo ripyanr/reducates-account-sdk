@@ -3,19 +3,17 @@
 
 export {
   DEFAULT_ENDPOINT_PATHS,
-  loadRaccountConfigFromEnv,
-  loadRaccountConfigFromEnv as loadReducatesAccountConfigFromEnv,
+  loadReducatesAccountConfigFromEnv,
   resolveConfig,
   type EndpointPaths,
   type HttpOptions,
-  type RaccountSsoOptions,
+  type ReducatesAccountSsoOptions,
   type ResolvedConfig,
 } from "./config";
 export {
-  createRaccountClient,
-  createRaccountClient as createReducatesAccountClient,
+  createReducatesAccountClient,
   type DirectoryPageParams,
-  type RaccountClient,
+  type ReducatesAccountClient,
 } from "./client/client";
 export {
   DIRECTORY_USER_STATUSES,
@@ -31,7 +29,7 @@ export {
   ConfigurationInvalidError,
   InvalidGrantError,
   RateLimitedError,
-  RaccountError,
+  ReducatesAccountError,
   RequestFailedError,
   TokenExchangeFailedError,
   UserInfoFailedError,
@@ -46,11 +44,10 @@ export {
 export { verifyLauncherAccessRequest, type VerifyLauncherAccessInput } from "./launcher/access";
 export { redact } from "./redact";
 export {
-  parseRaccountWebhook,
-  parseRaccountWebhook as parseReducatesAccountWebhook,
-  RACCOUNT_EVENT_TYPES,
+  parseReducatesAccountWebhook,
+  REDUCATES_ACCOUNT_EVENT_TYPES,
   type KnownWebhookEvent,
-  type RaccountEventType,
+  type ReducatesAccountEventType,
   type UnknownWebhookEvent,
   type UserCreatedEvent,
   type UserDeletedEvent,
@@ -64,8 +61,7 @@ export {
 } from "./webhooks/payload";
 export { type HeaderSource } from "./webhooks/headers";
 export {
-  verifyRaccountWebhook,
-  verifyRaccountWebhook as verifyReducatesAccountWebhook,
+  verifyReducatesAccountWebhook,
   DEFAULT_WEBHOOK_TOLERANCE_SEC,
   type VerifyWebhookInput,
   type WebhookVerifyFailure,

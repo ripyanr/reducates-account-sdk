@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createRaccountClient, type RaccountClient } from "../src/client/client";
+import { createReducatesAccountClient, type ReducatesAccountClient } from "../src/client/client";
 import {
   ConfigurationInvalidError,
   InvalidGrantError,
@@ -13,7 +13,7 @@ const BASE = {
   serverUrl: "https://account.example.com",
   clientId: "client-id",
   clientSecret: "client-secret",
-  redirectUri: "https://app.example.com/api/raccount/callback",
+  redirectUri: "https://app.example.com/api/reducates-account/callback",
   http: { backoffMs: 1 },
 };
 
@@ -41,8 +41,8 @@ function formOf(call: FetchCall): URLSearchParams {
   return new URLSearchParams(String(call[1]?.body ?? ""));
 }
 
-function clientWith(fetchImpl: FetchImpl): RaccountClient {
-  return createRaccountClient({ ...BASE, fetchImpl: fetchImpl as unknown as typeof fetch });
+function clientWith(fetchImpl: FetchImpl): ReducatesAccountClient {
+  return createReducatesAccountClient({ ...BASE, fetchImpl: fetchImpl as unknown as typeof fetch });
 }
 
 let warnSpy: ReturnType<typeof vi.spyOn>;
@@ -80,7 +80,7 @@ describe("authorizationUrl", () => {
     const url = client.authorizationUrl({ state: "s1", codeChallenge: "c1" });
     expect(url).toBe(
       "https://account.example.com/oauth/authorize?response_type=code&client_id=client-id" +
-        "&redirect_uri=https%3A%2F%2Fapp.example.com%2Fapi%2Fraccount%2Fcallback" +
+        "&redirect_uri=https%3A%2F%2Fapp.example.com%2Fapi%2Freducates-account%2Fcallback" +
         "&scope=profile+email&state=s1&code_challenge=c1&code_challenge_method=S256",
     );
     expect(impl).not.toHaveBeenCalled();
@@ -123,7 +123,7 @@ describe("accountUrl", () => {
 
 describe("buildSignedLogoutUrl", () => {
   it("matches Golden Vector 1 (with post_logout_redirect_uri)", async () => {
-    const client = createRaccountClient({
+    const client = createReducatesAccountClient({
       serverUrl: "https://account.example.com",
       clientId: "client-123",
       clientSecret: "secret-abc",
@@ -142,7 +142,7 @@ describe("buildSignedLogoutUrl", () => {
   });
 
   it("matches Golden Vector 2 (empty or omitted post_logout_redirect_uri)", async () => {
-    const client = createRaccountClient({
+    const client = createReducatesAccountClient({
       serverUrl: "https://account.example.com",
       clientId: "client-123",
       clientSecret: "secret-abc",
@@ -414,7 +414,7 @@ describe("configuration enforcement", () => {
   it("rejects a non-HTTPS serverUrl at client creation, before any fetch", () => {
     const impl = vi.fn(async () => jsonResponse({})) as FetchImpl;
     expect(() =>
-      createRaccountClient({ ...BASE, serverUrl: "http://account.example.com", fetchImpl: impl as unknown as typeof fetch }),
+      createReducatesAccountClient({ ...BASE, serverUrl: "http://account.example.com", fetchImpl: impl as unknown as typeof fetch }),
     ).toThrow(ConfigurationInvalidError);
     expect(impl).not.toHaveBeenCalled();
   });

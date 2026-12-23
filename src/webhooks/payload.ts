@@ -1,7 +1,7 @@
 import { accountWebhookHeader, type HeaderSource } from "./headers";
 
 /** Every event type Reducates Account can deliver to a subscribed webhook endpoint. */
-export type RaccountEventType =
+export type ReducatesAccountEventType =
   | "user.created"
   | "user.updated"
   | "user.suspended"
@@ -9,7 +9,7 @@ export type RaccountEventType =
   | "user.deleted"
   | "user.signed_out";
 
-export const RACCOUNT_EVENT_TYPES: readonly RaccountEventType[] = [
+export const REDUCATES_ACCOUNT_EVENT_TYPES: readonly ReducatesAccountEventType[] = [
   "user.created",
   "user.updated",
   "user.suspended",
@@ -18,8 +18,8 @@ export const RACCOUNT_EVENT_TYPES: readonly RaccountEventType[] = [
   "user.signed_out",
 ];
 
-function isRaccountEventType(value: string): value is RaccountEventType {
-  return (RACCOUNT_EVENT_TYPES as readonly string[]).includes(value);
+function isReducatesAccountEventType(value: string): value is ReducatesAccountEventType {
+  return (REDUCATES_ACCOUNT_EVENT_TYPES as readonly string[]).includes(value);
 }
 
 /** Identity fields carried in `data`. `user.deleted` deliveries contain no PII beyond `sub`/`status`. */
@@ -98,7 +98,7 @@ function str(value: unknown): string | undefined {
  * JSON object. Known event types narrow via `event.type`; anything else arrives
  * as `UnknownWebhookEvent` so new server-side types never crash handlers.
  */
-export function parseRaccountWebhook(rawBody: string, headers: HeaderSource): WebhookEvent | null {
+export function parseReducatesAccountWebhook(rawBody: string, headers: HeaderSource): WebhookEvent | null {
   let body: unknown;
   try {
     body = JSON.parse(rawBody);
@@ -135,7 +135,7 @@ export function parseRaccountWebhook(rawBody: string, headers: HeaderSource): We
     ? record.changed.filter((entry): entry is string => typeof entry === "string")
     : undefined;
 
-  if (!isRaccountEventType(type)) {
+  if (!isReducatesAccountEventType(type)) {
     const unknown: UnknownWebhookEvent = { ...base, type };
     if (changed !== undefined) unknown.changed = changed;
     return unknown;

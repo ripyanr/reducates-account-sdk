@@ -2,8 +2,8 @@ import { parseCookies, serializeCookie } from "./cookies";
 
 /** Cookie names used for silent SSO cooldown and optional same-site epoch hint checks. */
 export const SILENT_SSO_COOKIES = {
-  checked: "raccount_sso_checked",
-  hint: "raccount_sso_epoch",
+  checked: "reducates_account_sso_checked",
+  hint: "reducates_account_sso_epoch",
 } as const;
 
 const DEFAULT_SILENT_COOLDOWN_SEC = 300;
@@ -11,7 +11,6 @@ const DEFAULT_SILENT_COOLDOWN_SEC = 300;
 const DEFAULT_EXCLUDE_PREFIXES = [
   "/api/",
   "/_next/",
-  "/raccount/",
   "/reducates-account/",
   "/login",
   "/register",
@@ -22,7 +21,7 @@ const DEFAULT_EXCLUDE_PREFIXES = [
   "/up",
 ] as const;
 
-const DEFAULT_EXCLUDE_EXACT_PATHS = ["/api", "/raccount", "/reducates-account"] as const;
+const DEFAULT_EXCLUDE_EXACT_PATHS = ["/api", "/reducates-account"] as const;
 
 const STATIC_ASSET_EXTENSIONS = [
   ".css",

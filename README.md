@@ -1,7 +1,7 @@
 # @reducates-account/sdk
 
-Node.js/TypeScript SDK for **Reducates Account SSO** — OAuth 2.0 authorization-code + PKCE client,
-webhook verifier, and ready-made Next.js App Router route handlers.
+SDK for **Reducates Account**: single sign-on, tokens, webhooks, directory, and app launcher for
+Node.js and Next.js applications. Written in TypeScript, with ready-made App Router route handlers.
 
 - **Zero runtime dependencies** — uses only the global `fetch` and Web Crypto APIs, so it runs on Node.js 20+, Bun, and Edge runtimes.
 - **Pure OAuth 2.0, not OIDC** — identity comes from `/api/v1/userinfo`; tokens are validated with `/oauth/introspect`.
@@ -13,8 +13,8 @@ pnpm add @reducates-account/sdk   # or npm install @reducates-account/sdk / bun 
 
 | Subpath | What you get |
 |---|---|
-| `@reducates-account/sdk` | `createRaccountClient`, PKCE helpers, webhook verifier/parser, launcher access verifier, config + env loader, typed errors |
-| `@reducates-account/sdk/next` | `createRaccountRouter` (login / callback / logout / webhook route handlers), app launcher handlers, flow-cookie helpers, `SealedCookieSession` |
+| `@reducates-account/sdk` | `createReducatesAccountClient`, PKCE helpers, webhook verifier/parser, launcher access verifier, config + env loader, typed errors |
+| `@reducates-account/sdk/next` | `createReducatesAccountRouter` (login / callback / logout / webhook route handlers), app launcher handlers, flow-cookie helpers, `SealedCookieSession` |
 
 ---
 
@@ -26,25 +26,25 @@ pnpm add @reducates-account/sdk   # or npm install @reducates-account/sdk / bun 
 REDUCATES_ACCOUNT_SSO_SERVER_URL=https://account.example.com
 REDUCATES_ACCOUNT_SSO_CLIENT_ID=...
 REDUCATES_ACCOUNT_SSO_CLIENT_SECRET=...
-REDUCATES_ACCOUNT_SSO_REDIRECT_URI=https://your-app.example.com/api/raccount/callback
+REDUCATES_ACCOUNT_SSO_REDIRECT_URI=https://your-app.example.com/api/reducates-account/callback
 REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET=...            # only if you receive webhooks
 REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET_PREVIOUS=...   # only during secret rotation
 REDUCATES_ACCOUNT_SSO_SESSION_SECRET=...            # only if you use SealedCookieSession (≥32 bytes)
 ```
 
-**2. Create the catch-all route** at `src/app/api/raccount/[...raccount]/route.ts`:
+**2. Create the catch-all route** at `src/app/api/reducates-account/[...reducatesAccount]/route.ts`:
 
 ```ts
-import { loadRaccountConfigFromEnv } from "@reducates-account/sdk";
-import { createRaccountRouter, SealedCookieSession } from "@reducates-account/sdk/next";
+import { loadReducatesAccountConfigFromEnv } from "@reducates-account/sdk";
+import { createReducatesAccountRouter, SealedCookieSession } from "@reducates-account/sdk/next";
 
 const session = new SealedCookieSession({
   cookieName: "app_session",
   secrets: [process.env.REDUCATES_ACCOUNT_SSO_SESSION_SECRET!],
 });
 
-const router = createRaccountRouter({
-  config: loadRaccountConfigFromEnv(),
+const router = createReducatesAccountRouter({
+  config: loadReducatesAccountConfigFromEnv(),
   onLogin: async ({ userinfo, tokens, request }) => {
     const envelope = await session.seal(JSON.stringify({ sub: userinfo.sub, at: tokens.accessToken }));
     return new Response(null, { headers: { "set-cookie": `app_session=${envelope}; Path=/; HttpOnly; SameSite=Lax` } });
@@ -60,7 +60,7 @@ export const GET = router.GET;
 export const POST = router.POST;
 ```
 
-**3. Point a "Sign in" link** at `/api/raccount/login?next=/dashboard`. Done — logout is `POST /api/raccount/logout`, webhooks arrive at `POST /api/raccount/webhook`.
+**3. Point a "Sign in" link** at `/api/reducates-account/login?next=/dashboard`. Done — logout is `POST /api/reducates-account/logout`, webhooks arrive at `POST /api/reducates-account/webhook`.
 
 The SDK never manages your application session: `onLogin({ userinfo, tokens, request })` decides what a "session" is. It may return a `Response` whose `Set-Cookie` headers are merged into the login redirect.
 
@@ -79,12 +79,12 @@ import { genericOAuth } from "better-auth/plugins";
 export const auth = betterAuth({
   account: {
     encryptOAuthTokens: true, // encrypt stored OAuth tokens (AES-256-GCM)
-    accountLinking: { trustedProviders: ["raccount"] }, // auto-link on verified email
+    accountLinking: { trustedProviders: ["reducates-account"] }, // auto-link on verified email
   },
   plugins: [
     genericOAuth({
       config: [{
-        providerId: "raccount",
+        providerId: "reducates-account",
         clientId: env.REDUCATES_ACCOUNT_SSO_CLIENT_ID,
         clientSecret: env.REDUCATES_ACCOUNT_SSO_CLIENT_SECRET,
         authorizationUrl: `${env.REDUCATES_ACCOUNT_SSO_SERVER_URL}/oauth/authorize`,
@@ -102,29 +102,29 @@ export const auth = betterAuth({
 **Client** — no client plugin needed in 1.7 (`genericOAuth` reuses the core social endpoints):
 
 ```ts
-await authClient.signIn.social({ provider: "raccount", callbackURL: "/dashboard" });
+await authClient.signIn.social({ provider: "reducates-account", callbackURL: "/dashboard" });
 ```
 
 **Register the callback URL in the Reducates Account admin panel (exact match):**
 
 ```
-https://your-app.example.com/api/auth/callback/raccount
+https://your-app.example.com/api/auth/callback/reducates-account
 ```
 
-`trustedProviders: ["raccount"]` lets Better Auth link a Reducates Account identity to an existing local account when the Reducates Account email is verified (parity with the PHP SDK's `require_verified_email` + `auto_link_verified_email`). Remove it if you want explicit linking only.
+`trustedProviders: ["reducates-account"]` lets Better Auth link a Reducates Account identity to an existing local account when the Reducates Account email is verified (parity with the PHP SDK's `require_verified_email` + `auto_link_verified_email`). Remove it if you want explicit linking only.
 
 ### Better Auth webhook handler
 
 Keep using this SDK for the webhook route (raw body + HMAC + dedup). Map events onto your `account` / `user` tables:
 
 ```ts
-import { createRaccountRouter } from "@reducates-account/sdk/next";
+import { createReducatesAccountRouter } from "@reducates-account/sdk/next";
 import { getRedisConnection } from "@/core/cache/redis";
 import { db } from "@/core/db";
 import { account, authSession, user } from "@/core/db/schema/identity";
 
-const router = createRaccountRouter({
-  config: loadRaccountConfigFromEnv(),
+const router = createReducatesAccountRouter({
+  config: loadReducatesAccountConfigFromEnv(),
   onLogin: async () => {}, // Better Auth owns the interactive flow
   webhook: {
     secrets: [env.REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET, env.REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET_PREVIOUS].filter(Boolean),
@@ -132,24 +132,24 @@ const router = createRaccountRouter({
   isDuplicateEvent: async (eventId) => {
     const redis = getRedisConnection();
     // keep the key longer than the server's 6 h retry horizon
-    const claimed = await redis.set(`raccount:webhook:${eventId}`, "1", "EX", 7 * 24 * 3600, "NX");
+    const claimed = await redis.set(`reducates-account:webhook:${eventId}`, "1", "EX", 7 * 24 * 3600, "NX");
     return claimed !== "OK"; // already seen → duplicate
   },
   onEvent: {
     "user.signed_out": async ({ data }) => {
       // Back-channel logout: end local sessions for this Reducates Account subject.
       const rows = await db.select().from(account)
-        .where(and(eq(account.providerId, "raccount"), eq(account.accountId, data.sub ?? "")));
+        .where(and(eq(account.providerId, "reducates-account"), eq(account.accountId, data.sub ?? "")));
       for (const row of rows) await db.delete(authSession).where(eq(authSession.userId, row.userId));
     },
     "user.suspended": async ({ data }) => {
       const rows = await db.select().from(account)
-        .where(and(eq(account.providerId, "raccount"), eq(account.accountId, data.sub ?? "")));
+        .where(and(eq(account.providerId, "reducates-account"), eq(account.accountId, data.sub ?? "")));
       for (const row of rows) await db.update(user).set({ isActive: false }).where(eq(user.id, row.userId));
     },
     "user.deleted": async ({ data }) => {
       const rows = await db.select().from(account)
-        .where(and(eq(account.providerId, "raccount"), eq(account.accountId, data.sub ?? "")));
+        .where(and(eq(account.providerId, "reducates-account"), eq(account.accountId, data.sub ?? "")));
       for (const row of rows) await db.update(user).set({ isActive: false }).where(eq(user.id, row.userId));
     },
     "user.updated": async ({ data }) => { /* refresh your user snapshot (name/email/picture) */ },
@@ -160,16 +160,16 @@ const router = createRaccountRouter({
 export const POST = router.POST;
 ```
 
-> A throwing handler answers **500** so Reducates Account retries (at-least-once delivery: 30 s, 2 m, 10 m, 1 h, 3 h, 6 h). Always dedup on `X-RAccount-Event-Id` — retries reuse the same event id with a new delivery id.
+> A throwing handler answers **500** so Reducates Account retries (at-least-once delivery: 30 s, 2 m, 10 m, 1 h, 3 h, 6 h). Always dedup on `X-Reducates-Account-Event-Id` — retries reuse the same event id with a new delivery id.
 
 ---
 
 ## The client
 
 ```ts
-import { createRaccountClient, loadRaccountConfigFromEnv } from "@reducates-account/sdk";
+import { createReducatesAccountClient, loadReducatesAccountConfigFromEnv } from "@reducates-account/sdk";
 
-const client = createRaccountClient({ ...loadRaccountConfigFromEnv(), redirectUri: "https://app.example.com/api/raccount/callback" });
+const client = createReducatesAccountClient({ ...loadReducatesAccountConfigFromEnv(), redirectUri: "https://app.example.com/api/reducates-account/callback" });
 
 await client.ping();                       // { status: "ok" }
 const url = client.authorizationUrl({ state, codeChallenge }); // pure string builder
@@ -199,34 +199,34 @@ Transport behavior (PHP-SDK parity): connection errors and 5xx are retried up to
 
 The `<reducates-launcher>` element, served by Reducates Account, lists the Reducates products the signed-in user can open. Your app provides two routes: one the element reads, and one Reducates Account probes to ask whether a user has access.
 
-**List route** (`src/app/api/raccount/launcher/route.ts`), called by the browser with your session:
+**List route** (`src/app/api/reducates-account/launcher/route.ts`), called by the browser with your session:
 
 ```ts
-import { loadRaccountConfigFromEnv } from "@reducates-account/sdk";
+import { loadReducatesAccountConfigFromEnv } from "@reducates-account/sdk";
 import { createLauncherHandler } from "@reducates-account/sdk/next";
 
 export const GET = createLauncherHandler({
-  config: loadRaccountConfigFromEnv(),
+  config: loadReducatesAccountConfigFromEnv(),
   getSub: async (request) => {
     const session = await getSession(request);        // your session lookup
     if (!session) return null;                        // guest: 401
-    return (await findRaccountId(session.userId)) ?? ""; // "": signed in, not linked
+    return (await findReducatesAccountId(session.userId)) ?? ""; // "": signed in, not linked
   },
 });
 ```
 
 It answers `200 { apps }`, `401` for guests, `200 { apps: [] }` without a linked identity, and `502 { apps: [] }` when Reducates Account cannot answer.
 
-**Access route** (`src/app/api/raccount/launcher/access/route.ts`), called by Reducates Account with a signed body. It needs no session, so exempt it from session and CSRF middleware:
+**Access route** (`src/app/api/reducates-account/launcher/access/route.ts`), called by Reducates Account with a signed body. It needs no session, so exempt it from session and CSRF middleware:
 
 ```ts
-import { loadRaccountConfigFromEnv } from "@reducates-account/sdk";
+import { loadReducatesAccountConfigFromEnv } from "@reducates-account/sdk";
 import { createLauncherAccessHandler } from "@reducates-account/sdk/next";
 
 export const POST = createLauncherAccessHandler({
-  config: loadRaccountConfigFromEnv(),
+  config: loadReducatesAccountConfigFromEnv(),
   resolvePath: async (sub) => {
-    const user = await findUserByRaccountId(sub);
+    const user = await findUserByReducatesAccountId(sub);
     if (user?.isBlocked) return null;                 // null: the product is hidden
     return user?.isStaff ? "/dashboard" : "/portal";
   },
@@ -239,7 +239,7 @@ export const POST = createLauncherAccessHandler({
 
 ```tsx
 <script src={client.launcherScriptUrl()} nonce={nonce} defer />
-<reducates-launcher src="/api/raccount/launcher" />   {/* optional: theme="light" | "dark" */}
+<reducates-launcher src="/api/reducates-account/launcher" />   {/* optional: theme="light" | "dark" */}
 ```
 
 Outside the `./next` handlers, `client.launcher(sub)` returns `LauncherApp[]` (`{ key, name, url, icon }`) with a single attempt and a 5 second timeout, and `verifyLauncherAccessRequest({ body, clientId, clientSecret })` returns `{ sub }`, or `null` for a bad signature or a timestamp more than 300 seconds off.
@@ -260,46 +260,46 @@ const state = createState();                                     // 64 hex chars
 Verify deliveries with the raw request body read **before** any parsing:
 
 ```ts
-import { verifyRaccountWebhook } from "@reducates-account/sdk";
+import { verifyReducatesAccountWebhook } from "@reducates-account/sdk";
 
-const result = await verifyRaccountWebhook({
+const result = await verifyReducatesAccountWebhook({
   rawBody: await request.text(),        // exact bytes that were signed
   headers: request.headers,
   secrets: [current, previous],         // rotation-safe: any secret may match
-  toleranceSec: 300,                    // default ±300 s on X-RAccount-Timestamp
+  toleranceSec: 300,                    // default ±300 s on X-Reducates-Account-Timestamp
 });
 if (!result.ok) { /* result.reason: missing/malformed-signature, signature-mismatch, missing/bad/stale-timestamp */ }
 ```
 
 | Header | Meaning |
 |---|---|
-| `X-RAccount-Event-Id` | ULID idempotency key — same across retries; dedup on it |
-| `X-RAccount-Delivery-Id` | Unique per delivery attempt series |
-| `X-RAccount-Event-Type` | `user.created / user.updated / user.suspended / user.reactivated / user.deleted / user.signed_out` |
-| `X-RAccount-Timestamp` | ISO-8601 instant, must be within ±300 s |
-| `X-RAccount-Signature` | `sha256=<hex>` HMAC-SHA256 of the raw body with the endpoint secret |
+| `X-Reducates-Account-Event-Id` | ULID idempotency key — same across retries; dedup on it |
+| `X-Reducates-Account-Delivery-Id` | Unique per delivery attempt series |
+| `X-Reducates-Account-Event-Type` | `user.created / user.updated / user.suspended / user.reactivated / user.deleted / user.signed_out` |
+| `X-Reducates-Account-Timestamp` | ISO-8601 instant, must be within ±300 s |
+| `X-Reducates-Account-Signature` | `sha256=<hex>` HMAC-SHA256 of the raw body with the endpoint secret |
 
 `user.suspended` carries a `data.reason` code (`admin_action` | `policy_violation`); `user.deleted` carries no PII; `user.signed_out` is a back-channel logout (end the local session for `data.sub` — tokens are **not** revoked). Unknown event types pass through as `UnknownWebhookEvent`, so new server-side events never crash handlers.
 
 The router's webhook route already implements the recommended policy: invalid signature / stale timestamp / duplicate → **200 with an empty body** (silent, no retry storm); handler threw → **500** (retry).
 
-## `createRaccountRouter` reference
+## `createReducatesAccountRouter` reference
 
 ```ts
-import { createRaccountRouter } from "@reducates-account/sdk/next";
+import { createReducatesAccountRouter } from "@reducates-account/sdk/next";
 
-const router = createRaccountRouter({
-  config,                    // RaccountSsoOptions (required)
+const router = createReducatesAccountRouter({
+  config,                    // ReducatesAccountSsoOptions (required)
   onLogin,                   // (required) build your session; may return a Response whose Set-Cookie is merged
   onLogout?,                 // tear the session down during POST /logout
   onGetTokens?,              // return tokens so logout can revoke them server-side (best-effort)
   onEvent?,                  // per-event-type handlers (typed)
   onUnknownEvent?,           // catch-all for unknown types
-  isDuplicateEvent?,         // async dedup check on X-RAccount-Event-Id (Redis/DB)
+  isDuplicateEvent?,         // async dedup check on X-Reducates-Account-Event-Id (Redis/DB)
   redirects: { afterLogin = "/", afterLogout = "/", onError = "/login?error=sso" },
   cookies: { secure?, sameSite?, domain? },   // secure defaults to the request scheme
   webhook: { secrets, toleranceSec? },        // required for the webhook route
-  paths: { login, callback, logout, webhook },// defaults /api/raccount/{login,callback,logout,webhook}
+  paths: { login, callback, logout, webhook },// defaults /api/reducates-account/{login,callback,logout,webhook}
 });
 ```
 
@@ -311,7 +311,7 @@ Security properties (all covered by the test suite):
 - **Open-redirect protection**: `?next=` accepts only relative paths (`/…`, never `//` or `\`) or same-origin absolute URLs; everything else falls back to `afterLogin`.
 - **`redirect_uri` comes only from server-side config** — never from a query parameter or cookie.
 - **Logout is POST-only** (CSRF) and revokes refresh + access tokens best-effort before clearing your session.
-- **`./next` is server-only**: never import it from a client component and never read config from `NEXT_PUBLIC_RACCOUNT_*` variables — those are exposed to the browser.
+- **`./next` is server-only**: never import it from a client component and never read config from `NEXT_PUBLIC_REDUCATES_ACCOUNT_*` variables — those are exposed to the browser.
 
 ## `SealedCookieSession`
 
@@ -337,9 +337,9 @@ Optional AES-256-GCM sealed-value helper (Web Crypto) for apps without a framewo
 Before the SDK can talk to your Reducates Account server, an operator must:
 
 1. **Register an OAuth client** (confidential) — note the client id/secret (64 hex chars each).
-2. **Register the redirect URI exactly**: `https://your-app.example.com/api/raccount/callback` (or `/api/auth/callback/raccount` for the Better Auth recipe). Redirect URIs are exact-match, HTTPS-only in production.
+2. **Register the redirect URI exactly**: `https://your-app.example.com/api/reducates-account/callback` (or `/api/auth/callback/reducates-account` for the Better Auth recipe). Redirect URIs are exact-match, HTTPS-only in production.
 3. **Assign scopes**: `profile`, `email` for login; `sync:read` additionally for directory access.
-4. **Register the webhook endpoint** `https://your-app.example.com/api/raccount/webhook` with a strong secret, subscribe to the `user.*` events you handle, and use secret **rotation** (current + previous) when changing it.
+4. **Register the webhook endpoint** `https://your-app.example.com/api/reducates-account/webhook` with a strong secret, subscribe to the `user.*` events you handle, and use secret **rotation** (current + previous) when changing it.
 
 ## Troubleshooting
 
@@ -376,4 +376,4 @@ do {
 
 Run `pnpm install --frozen-lockfile`, `pnpm test`, and `pnpm typecheck` from the release checkout. Run `npm pack --dry-run` to build and inspect the package. The archive should contain the root and `/next` entry points for both ESM and CommonJS, with their declarations.
 
-Stage `@reducates-account/sdk@0.5.0` from the verified checkout using `npm stage publish`. Review and approve the staged publish as a package maintainer. Once the public registry serves that version, test a clean installation before switching applications. Keep existing `reducates-account-sso` and `raccount-sso` releases available during migration.
+Stage `@reducates-account/sdk@0.6.0` from the verified checkout using `npm stage publish`. Review and approve the staged publish as a package maintainer. Once the public registry serves that version, test a clean installation before switching applications. Keep existing `raccount-sso` and `reducates-account-sso` releases available during migration.

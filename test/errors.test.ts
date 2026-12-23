@@ -3,7 +3,7 @@ import {
   ConfigurationInvalidError,
   InvalidGrantError,
   RateLimitedError,
-  RaccountError,
+  ReducatesAccountError,
   RequestFailedError,
   TokenExchangeFailedError,
   UserInfoFailedError,
@@ -11,14 +11,14 @@ import {
 import { redact } from "../src/redact";
 
 describe("error hierarchy", () => {
-  it("every error extends RaccountError", () => {
-    expect(new ConfigurationInvalidError("x")).toBeInstanceOf(RaccountError);
-    expect(new RequestFailedError("x")).toBeInstanceOf(RaccountError);
-    expect(new RateLimitedError("x")).toBeInstanceOf(RaccountError);
+  it("every error extends ReducatesAccountError", () => {
+    expect(new ConfigurationInvalidError("x")).toBeInstanceOf(ReducatesAccountError);
+    expect(new RequestFailedError("x")).toBeInstanceOf(ReducatesAccountError);
+    expect(new RateLimitedError("x")).toBeInstanceOf(ReducatesAccountError);
     expect(new TokenExchangeFailedError("invalid_client", "x")).toBeInstanceOf(
-      RaccountError,
+      ReducatesAccountError,
     );
-    expect(new UserInfoFailedError("x", 401)).toBeInstanceOf(RaccountError);
+    expect(new UserInfoFailedError("x", 401)).toBeInstanceOf(ReducatesAccountError);
   });
 
   it("InvalidGrantError extends TokenExchangeFailedError", () => {

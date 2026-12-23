@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createRaccountClient } from "../src/client/client";
+import { createReducatesAccountClient } from "../src/client/client";
 import { RateLimitedError, RequestFailedError } from "../src/client/errors";
 import { verifyLauncherAccessRequest } from "../src/launcher/access";
 import type { FetchCall } from "./helpers";
@@ -38,7 +38,7 @@ function jsonResponse(body: unknown, init?: ResponseInit): Response {
 }
 
 function clientWith(impl: ReturnType<typeof vi.fn>) {
-  return createRaccountClient({ ...BASE, fetchImpl: impl as unknown as typeof fetch });
+  return createReducatesAccountClient({ ...BASE, fetchImpl: impl as unknown as typeof fetch });
 }
 
 let warnSpy: ReturnType<typeof vi.spyOn>;
@@ -81,7 +81,7 @@ describe("client.launcher", () => {
   it("uses a 5 second timeout regardless of the configured transport timeout", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     const impl = vi.fn(async () => jsonResponse({ apps: [] }));
-    await createRaccountClient({
+    await createReducatesAccountClient({
       ...BASE,
       http: { timeoutMs: 30_000 },
       fetchImpl: impl as unknown as typeof fetch,
@@ -122,7 +122,7 @@ describe("client.launcher", () => {
 describe("client.launcherScriptUrl", () => {
   it("points at the script on the Reducates Account server without a network call", () => {
     const impl = vi.fn();
-    const client = createRaccountClient({
+    const client = createReducatesAccountClient({
       ...BASE,
       serverUrl: "https://account.example.com/",
       fetchImpl: impl as unknown as typeof fetch,
