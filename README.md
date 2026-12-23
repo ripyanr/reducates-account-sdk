@@ -3,6 +3,11 @@
 Node.js/TypeScript SDK for **Reducates Account SSO** — OAuth 2.0 authorization-code + PKCE client,
 webhook verifier, and ready-made Next.js App Router route handlers.
 
+Use this package in Node and Next.js applications that sign users in through
+[Reducates Account](https://github.com/ripyanr/reducates-account) (`account.reducates.com`).
+Laravel applications should use [`reducates-account/sdk`](https://github.com/ripyanr/reducates-account-sdk-laravel).
+The identity server itself is a separate private repository; this SDK is the public client library.
+
 - **Zero runtime dependencies** — uses only the global `fetch` and Web Crypto APIs, so it runs on Node.js 20+, Bun, and Edge runtimes.
 - **Pure OAuth 2.0, not OIDC** — identity comes from `/api/v1/userinfo`; tokens are validated with `/oauth/introspect`.
 - Behavioral parity with the PHP SDK ([`reducates-account/sdk`](https://github.com/ripyanr/reducates-account-sdk-laravel)).
@@ -367,9 +372,14 @@ do {
 } while (cursor);
 ```
 
+## Security
+
+See [SECURITY.md](./SECURITY.md). Report vulnerabilities privately.
+
 ## License
 
-[MIT](./LICENSE)
+[MIT](./LICENSE). This client library is MIT-licensed. The Reducates Account
+identity server and the other Reducates product repositories are proprietary.
 
 
 ## Release

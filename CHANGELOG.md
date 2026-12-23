@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Documented the SDK's place in the Reducates ecosystem, added `SECURITY.md` and `docs/README.md`. The package remains MIT-licensed.
+
 ## 0.5.0 (2026-12-22)
 
 - Added app launcher support: `client.launcher(sub)` (`POST /oauth/launcher`, one attempt, 5 s timeout), `client.launcherScriptUrl()`, the `LauncherApp` type and `verifyLauncherAccessRequest`.
