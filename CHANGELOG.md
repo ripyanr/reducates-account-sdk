@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Documented the SDK's place in the Reducates ecosystem, added `SECURITY.md` and `docs/README.md`. The package remains MIT-licensed.
+
 ## 0.6.0 (2026-12-23)
 
 - **Breaking:** every `raccount` name is now `reducatesAccount` / `reducates-account`, with no aliases for the old names:
