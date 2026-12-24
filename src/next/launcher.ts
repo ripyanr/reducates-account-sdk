@@ -1,10 +1,10 @@
-import { createRaccountClient } from "../client/client";
+import { createReducatesAccountClient } from "../client/client";
 import type { LauncherApp } from "../client/dto";
-import { resolveConfig, type RaccountSsoOptions } from "../config";
+import { resolveConfig, type ReducatesAccountSsoOptions } from "../config";
 import { verifyLauncherAccessRequest } from "../launcher/access";
 
 export interface LauncherHandlerOptions {
-  config: RaccountSsoOptions;
+  config: ReducatesAccountSsoOptions;
   /**
    * The Reducates Account subject of the request's session: `null` for a guest (401), and
    * `""` for a signed-in user with no linked Reducates Account identity (empty list).
@@ -13,7 +13,7 @@ export interface LauncherHandlerOptions {
 }
 
 export interface LauncherAccessHandlerOptions {
-  config: RaccountSsoOptions;
+  config: ReducatesAccountSsoOptions;
   /**
    * The path this user should open, or `null` for no access. Return `null` for a linked
    * account that is suspended or deleted. A user who has never signed in here is passed
@@ -32,12 +32,12 @@ function isSafePath(path: unknown): path is string {
 }
 
 /**
- * `GET` handler for the launcher element (e.g. `src/app/api/raccount/launcher/route.ts`).
+ * `GET` handler for the launcher element (e.g. `src/app/api/reducates-account/launcher/route.ts`).
  * Answers `200 {apps}`, `401` for guests, or `502 {apps: []}` when Reducates Account
  * cannot answer.
  */
 export function createLauncherHandler(options: LauncherHandlerOptions): (request: Request) => Promise<Response> {
-  const client = createRaccountClient(resolveConfig(options.config));
+  const client = createReducatesAccountClient(resolveConfig(options.config));
 
   return async (request) => {
     const sub = await options.getSub(request);
@@ -57,7 +57,7 @@ export function createLauncherHandler(options: LauncherHandlerOptions): (request
 
 /**
  * `POST` handler for the server-to-server access probe
- * (e.g. `src/app/api/raccount/launcher/access/route.ts`). Authenticated by the request
+ * (e.g. `src/app/api/reducates-account/launcher/access/route.ts`). Authenticated by the request
  * signature, so it needs no session and must be exempt from session and CSRF middleware.
  */
 export function createLauncherAccessHandler(

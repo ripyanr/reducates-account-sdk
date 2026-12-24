@@ -27,15 +27,15 @@ export interface VerifyWebhookInput {
 const SIGNATURE_PATTERN = /^sha256=[0-9a-f]{64}$/;
 
 /**
- * Verifies an Reducates Account webhook delivery: `X-RAccount-Signature` must be
+ * Verifies a Reducates Account webhook delivery: `X-Reducates-Account-Signature` must be
  * `sha256=` + lowercase hex HMAC-SHA256 of the raw body under one of `secrets`
- * (constant-time compare), and `X-RAccount-Timestamp` must be an ISO-8601
+ * (constant-time compare), and `X-Reducates-Account-Timestamp` must be an ISO-8601
  * instant within ±`toleranceSec` (default 300) of now.
  *
  * Signature validity alone is NOT replay protection — always dedup on the
- * `X-RAccount-Event-Id` header (the server retries with the same event id).
+ * `X-Reducates-Account-Event-Id` header (the server retries with the same event id).
  */
-export async function verifyRaccountWebhook(input: VerifyWebhookInput): Promise<WebhookVerifyResult> {
+export async function verifyReducatesAccountWebhook(input: VerifyWebhookInput): Promise<WebhookVerifyResult> {
   const { rawBody, headers, secrets, toleranceSec = DEFAULT_WEBHOOK_TOLERANCE_SEC } = input;
 
   const signature = accountWebhookHeader(headers, "signature");

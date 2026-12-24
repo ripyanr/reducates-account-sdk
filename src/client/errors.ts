@@ -1,8 +1,8 @@
 /**
  * Base class for every error thrown by this SDK.
- * Catch `RaccountError` to handle all SDK failures in one place.
+ * Catch `ReducatesAccountError` to handle all SDK failures in one place.
  */
-export class RaccountError extends Error {
+export class ReducatesAccountError extends Error {
   constructor(message: string) {
     super(message);
     this.name = this.constructor.name;
@@ -10,10 +10,10 @@ export class RaccountError extends Error {
 }
 
 /** Options are invalid (missing values, non-HTTPS server URL, bad limits). Fix the configuration. */
-export class ConfigurationInvalidError extends RaccountError {}
+export class ConfigurationInvalidError extends ReducatesAccountError {}
 
 /** Transport failed: connection errors and 5xx responses after exhausting retries. */
-export class RequestFailedError extends RaccountError {
+export class RequestFailedError extends ReducatesAccountError {
   readonly status?: number;
   readonly requestId?: string;
 
@@ -28,7 +28,7 @@ export class RequestFailedError extends RaccountError {
  * The server answered 429. Never retried automatically.
  * Back off for `retryAfterMs` (from a numeric `Retry-After` header, when present).
  */
-export class RateLimitedError extends RaccountError {
+export class RateLimitedError extends ReducatesAccountError {
   readonly retryAfterMs?: number;
   readonly requestId?: string;
 
@@ -46,7 +46,7 @@ export class RateLimitedError extends RaccountError {
  * The token endpoint rejected the request (HTTP 400/401 with a non-grant error code).
  * Inspect `errorCode` / `errorDescription` — retrying the same request will not help.
  */
-export class TokenExchangeFailedError extends RaccountError {
+export class TokenExchangeFailedError extends ReducatesAccountError {
   readonly errorCode: string;
   readonly errorDescription: string;
 
@@ -69,7 +69,7 @@ export class InvalidGrantError extends TokenExchangeFailedError {
 }
 
 /** The userinfo endpoint rejected the access token (HTTP 401/403). */
-export class UserInfoFailedError extends RaccountError {
+export class UserInfoFailedError extends ReducatesAccountError {
   readonly status: number;
 
   constructor(message: string, status: number) {

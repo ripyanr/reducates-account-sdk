@@ -1,15 +1,15 @@
 /** Cookie names holding the single-use login flow state. */
 export const FLOW_COOKIE_NAMES = {
-  state: "raccount_sso_state",
-  verifier: "raccount_sso_verifier",
-  returnTo: "raccount_sso_return_to",
+  state: "reducates_account_sso_state",
+  verifier: "reducates_account_sso_verifier",
+  returnTo: "reducates_account_sso_return_to",
 } as const;
 
 /** Login-flow cookie lifetime: state must be redeemed within 10 minutes. */
 export const FLOW_COOKIE_MAX_AGE_SEC = 600;
 
 /** Cookies are scoped to the default route prefix; adjust when overriding router paths. */
-export const DEFAULT_FLOW_COOKIE_PATH = "/api/raccount";
+export const DEFAULT_FLOW_COOKIE_PATH = "/api/reducates-account";
 
 export interface FlowCookieOptions {
   /** Set to `true` in production (the router defaults it from the request scheme). */

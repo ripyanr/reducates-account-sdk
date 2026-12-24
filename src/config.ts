@@ -42,8 +42,8 @@ export interface HttpOptions {
   timeoutMs?: number;
 }
 
-/** Options accepted by `createRaccountClient` / `createRaccountRouter`. */
-export interface RaccountSsoOptions {
+/** Options accepted by `createReducatesAccountClient` / `createReducatesAccountRouter`. */
+export interface ReducatesAccountSsoOptions {
   /** Base URL of the Reducates Account server, e.g. `https://account.example.com`. Must be HTTPS. */
   serverUrl: string;
   clientId: string;
@@ -90,9 +90,9 @@ function isLoopbackHost(hostname: string): boolean {
  * actionable message when something is missing or the server URL is not HTTPS
  * (plain HTTP is allowed only with `allowInsecure` on a loopback host, for development).
  */
-export function resolveConfig(options: RaccountSsoOptions): ResolvedConfig {
+export function resolveConfig(options: ReducatesAccountSsoOptions): ResolvedConfig {
   if (!options.serverUrl || options.serverUrl.trim() === "") {
-    throw new ConfigurationInvalidError("RaccountSsoOptions.serverUrl is required (e.g. https://account.example.com).");
+    throw new ConfigurationInvalidError("ReducatesAccountSsoOptions.serverUrl is required (e.g. https://account.example.com).");
   }
 
   let url: URL;
@@ -100,7 +100,7 @@ export function resolveConfig(options: RaccountSsoOptions): ResolvedConfig {
     url = new URL(options.serverUrl);
   } catch {
     throw new ConfigurationInvalidError(
-      `RaccountSsoOptions.serverUrl must be a valid absolute URL, got ${JSON.stringify(options.serverUrl)}.`,
+      `ReducatesAccountSsoOptions.serverUrl must be a valid absolute URL, got ${JSON.stringify(options.serverUrl)}.`,
     );
   }
 
@@ -108,16 +108,16 @@ export function resolveConfig(options: RaccountSsoOptions): ResolvedConfig {
   const allowInsecure = options.allowInsecure === true;
   if (scheme !== "https" && !(allowInsecure && isLoopbackHost(url.hostname))) {
     throw new ConfigurationInvalidError(
-      `RaccountSsoOptions.serverUrl must use HTTPS (got \`${scheme}://\`). ` +
+      `ReducatesAccountSsoOptions.serverUrl must use HTTPS (got \`${scheme}://\`). ` +
         "Plain HTTP is only allowed in local development with allowInsecure enabled on a loopback host.",
     );
   }
 
   if (!options.clientId || options.clientId.trim() === "") {
-    throw new ConfigurationInvalidError("RaccountSsoOptions.clientId is not configured.");
+    throw new ConfigurationInvalidError("ReducatesAccountSsoOptions.clientId is not configured.");
   }
   if (!options.clientSecret || options.clientSecret.trim() === "") {
-    throw new ConfigurationInvalidError("RaccountSsoOptions.clientSecret is not configured.");
+    throw new ConfigurationInvalidError("ReducatesAccountSsoOptions.clientSecret is not configured.");
   }
 
   const http = options.http ?? {};
@@ -141,7 +141,7 @@ export function resolveConfig(options: RaccountSsoOptions): ResolvedConfig {
 }
 
 /**
- * Builds SDK options from `REDUCATES_ACCOUNT_SSO_*` environment variables with legacy fallback.
+ * Builds SDK options from `REDUCATES_ACCOUNT_SSO_*` environment variables.
  * Throws a single `ConfigurationInvalidError` listing every missing variable.
  *
  * | Variable | Required | Notes |
@@ -155,10 +155,10 @@ export function resolveConfig(options: RaccountSsoOptions): ResolvedConfig {
  * | `REDUCATES_ACCOUNT_SSO_PROMPT` | no | forwarded to `/oauth/authorize` |
  * | `REDUCATES_ACCOUNT_SSO_PROVIDER_NAME` | no | identity provider display name |
  */
-export function loadRaccountConfigFromEnv(
+export function loadReducatesAccountConfigFromEnv(
   env: Record<string, string | undefined> = process.env,
-): RaccountSsoOptions {
-  const get = (suffix: string) => env[`REDUCATES_ACCOUNT_SSO_${suffix}`] ?? env[`RACCOUNT_SSO_${suffix}`];
+): ReducatesAccountSsoOptions {
+  const get = (suffix: string) => env[`REDUCATES_ACCOUNT_SSO_${suffix}`];
   const missing = ["SERVER_URL", "CLIENT_ID", "CLIENT_SECRET"]
     .filter((suffix) => !get(suffix)?.trim())
     .map((suffix) => `REDUCATES_ACCOUNT_SSO_${suffix}`);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ConfigurationInvalidError } from "../src/client/errors";
-import { loadRaccountConfigFromEnv, resolveConfig } from "../src/config";
+import { loadReducatesAccountConfigFromEnv, resolveConfig } from "../src/config";
 
 const BASE = {
   serverUrl: "https://account.example.com",
@@ -90,30 +90,29 @@ describe("resolveConfig", () => {
   });
 });
 
-describe("loadRaccountConfigFromEnv", () => {
+describe("loadReducatesAccountConfigFromEnv", () => {
   const FULL_ENV = {
-    RACCOUNT_SSO_SERVER_URL: "https://account.example.com",
-    RACCOUNT_SSO_CLIENT_ID: "client-id",
-    RACCOUNT_SSO_CLIENT_SECRET: "client-secret",
-    RACCOUNT_SSO_REDIRECT_URI: "https://app.example.com/api/raccount/callback",
-    RACCOUNT_SSO_WEBHOOK_SECRET: "whsec",
+    REDUCATES_ACCOUNT_SSO_SERVER_URL: "https://account.example.com",
+    REDUCATES_ACCOUNT_SSO_CLIENT_ID: "client-id",
+    REDUCATES_ACCOUNT_SSO_CLIENT_SECRET: "client-secret",
+    REDUCATES_ACCOUNT_SSO_REDIRECT_URI: "https://app.example.com/api/reducates-account/callback",
+    REDUCATES_ACCOUNT_SSO_WEBHOOK_SECRET: "whsec",
   };
 
   it("reads the required variables", () => {
-    const options = loadRaccountConfigFromEnv(FULL_ENV);
+    const options = loadReducatesAccountConfigFromEnv(FULL_ENV);
     expect(options.serverUrl).toBe("https://account.example.com");
     expect(options.clientId).toBe("client-id");
     expect(options.clientSecret).toBe("client-secret");
-    expect(options.redirectUri).toBe("https://app.example.com/api/raccount/callback");
+    expect(options.redirectUri).toBe("https://app.example.com/api/reducates-account/callback");
     expect(() => resolveConfig(options)).not.toThrow();
   });
 
-  it("uses the current keys before legacy keys", () => {
-    const options = loadRaccountConfigFromEnv({
+  it("treats an empty optional variable as unset", () => {
+    const options = loadReducatesAccountConfigFromEnv({
       ...FULL_ENV,
       REDUCATES_ACCOUNT_SSO_CLIENT_ID: "new-client",
       REDUCATES_ACCOUNT_SSO_PROMPT: "",
-      RACCOUNT_SSO_PROMPT: "login",
     });
     expect(options.clientId).toBe("new-client");
     expect(options.clientSecret).toBe("client-secret");
@@ -121,9 +120,9 @@ describe("loadRaccountConfigFromEnv", () => {
   });
 
   it("lists every missing variable in a single error", () => {
-    expect(() => loadRaccountConfigFromEnv({})).toThrow(/REDUCATES_ACCOUNT_SSO_SERVER_URL/);
+    expect(() => loadReducatesAccountConfigFromEnv({})).toThrow(/REDUCATES_ACCOUNT_SSO_SERVER_URL/);
     try {
-      loadRaccountConfigFromEnv({});
+      loadReducatesAccountConfigFromEnv({});
       expect.unreachable("should have thrown");
     } catch (error) {
       const message = (error as Error).message;
@@ -134,45 +133,45 @@ describe("loadRaccountConfigFromEnv", () => {
   });
 
   it("parses allowInsecure flags and optional scopes", () => {
-    const options = loadRaccountConfigFromEnv({
+    const options = loadReducatesAccountConfigFromEnv({
       ...FULL_ENV,
-      RACCOUNT_SSO_SERVER_URL: "http://localhost:8000",
-      RACCOUNT_SSO_ALLOW_INSECURE: "true",
-      RACCOUNT_SSO_SCOPES: "profile email sync:read",
-      RACCOUNT_SSO_PROMPT: "login",
+      REDUCATES_ACCOUNT_SSO_SERVER_URL: "http://localhost:8000",
+      REDUCATES_ACCOUNT_SSO_ALLOW_INSECURE: "true",
+      REDUCATES_ACCOUNT_SSO_SCOPES: "profile email sync:read",
+      REDUCATES_ACCOUNT_SSO_PROMPT: "login",
     });
     expect(options.allowInsecure).toBe(true);
     expect(options.scopes).toEqual(["profile", "email", "sync:read"]);
     expect(options.prompt).toBe("login");
     expect(
-      loadRaccountConfigFromEnv({ ...FULL_ENV, RACCOUNT_SSO_ALLOW_INSECURE: "1" }).allowInsecure,
+      loadReducatesAccountConfigFromEnv({ ...FULL_ENV, REDUCATES_ACCOUNT_SSO_ALLOW_INSECURE: "1" }).allowInsecure,
     ).toBe(true);
     expect(
-      loadRaccountConfigFromEnv({ ...FULL_ENV, RACCOUNT_SSO_ALLOW_INSECURE: "0" }).allowInsecure,
+      loadReducatesAccountConfigFromEnv({ ...FULL_ENV, REDUCATES_ACCOUNT_SSO_ALLOW_INSECURE: "0" }).allowInsecure,
     ).toBe(false);
   });
 
   it("reads providerName and fails fast when SERVER_URL is missing", () => {
     expect(
-      loadRaccountConfigFromEnv({
+      loadReducatesAccountConfigFromEnv({
         ...FULL_ENV,
         REDUCATES_ACCOUNT_SSO_PROVIDER_NAME: "  My IdP  ",
       }).providerName,
     ).toBe("My IdP");
     expect(
-      loadRaccountConfigFromEnv({
+      loadReducatesAccountConfigFromEnv({
         ...FULL_ENV,
         REDUCATES_ACCOUNT_SSO_PROVIDER_NAME: "   ",
       }).providerName,
     ).toBeUndefined();
     expect(() =>
-      loadRaccountConfigFromEnv({
+      loadReducatesAccountConfigFromEnv({
         REDUCATES_ACCOUNT_SSO_CLIENT_ID: "client-id",
         REDUCATES_ACCOUNT_SSO_CLIENT_SECRET: "client-secret",
       }),
     ).toThrow(ConfigurationInvalidError);
     expect(() =>
-      loadRaccountConfigFromEnv({
+      loadReducatesAccountConfigFromEnv({
         REDUCATES_ACCOUNT_SSO_CLIENT_ID: "client-id",
         REDUCATES_ACCOUNT_SSO_CLIENT_SECRET: "client-secret",
       }),
@@ -180,15 +179,15 @@ describe("loadRaccountConfigFromEnv", () => {
   });
 
   it("reads process.env when no env argument is given", () => {
-    process.env.RACCOUNT_SSO_SERVER_URL = "https://env.example.com";
-    process.env.RACCOUNT_SSO_CLIENT_ID = "env-client";
-    process.env.RACCOUNT_SSO_CLIENT_SECRET = "env-secret";
+    process.env.REDUCATES_ACCOUNT_SSO_SERVER_URL = "https://env.example.com";
+    process.env.REDUCATES_ACCOUNT_SSO_CLIENT_ID = "env-client";
+    process.env.REDUCATES_ACCOUNT_SSO_CLIENT_SECRET = "env-secret";
     try {
-      expect(loadRaccountConfigFromEnv().serverUrl).toBe("https://env.example.com");
+      expect(loadReducatesAccountConfigFromEnv().serverUrl).toBe("https://env.example.com");
     } finally {
-      delete process.env.RACCOUNT_SSO_SERVER_URL;
-      delete process.env.RACCOUNT_SSO_CLIENT_ID;
-      delete process.env.RACCOUNT_SSO_CLIENT_SECRET;
+      delete process.env.REDUCATES_ACCOUNT_SSO_SERVER_URL;
+      delete process.env.REDUCATES_ACCOUNT_SSO_CLIENT_ID;
+      delete process.env.REDUCATES_ACCOUNT_SSO_CLIENT_SECRET;
     }
   });
 });

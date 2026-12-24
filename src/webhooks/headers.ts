@@ -13,7 +13,7 @@ export function headerValue(headers: HeaderSource, name: string): string | null 
   return null;
 }
 
-/** Read the current webhook header, falling back to legacy deliveries. */
+/** Read an `X-Reducates-Account-*` webhook header. */
 export function accountWebhookHeader(headers: HeaderSource, field: string): string | null {
-  return headerValue(headers, `x-reducates-account-${field}`) ?? headerValue(headers, `x-raccount-${field}`);
+  return headerValue(headers, `x-reducates-account-${field}`);
 }

@@ -3,12 +3,11 @@
 // expose its inputs via NEXT_PUBLIC_* variables.
 
 export {
-  createRaccountRouter,
   createReducatesAccountRouter,
-  type RaccountOnLogin,
-  type RaccountRouter,
-  type RaccountRouterOptions,
-  type RaccountRouterPaths,
+  type ReducatesAccountOnLogin,
+  type ReducatesAccountRouter,
+  type ReducatesAccountRouterOptions,
+  type ReducatesAccountRouterPaths,
 } from "./next/router";
 export {
   createLauncherAccessHandler,

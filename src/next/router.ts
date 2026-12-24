@@ -1,19 +1,19 @@
 import { utf8ToBytes } from "../bytes";
-import { createRaccountClient, type RaccountClient } from "../client/client";
+import { createReducatesAccountClient, type ReducatesAccountClient } from "../client/client";
 import type { TokenPair, UserInfo } from "../client/dto";
-import { RaccountError } from "../client/errors";
-import { resolveConfig, type RaccountSsoOptions } from "../config";
+import { ReducatesAccountError } from "../client/errors";
+import { resolveConfig, type ReducatesAccountSsoOptions } from "../config";
 import { createPkceChallengePair, createState, timingSafeEqual } from "../flow/pkce";
 import { redact } from "../redact";
 import {
-  parseRaccountWebhook,
-  RACCOUNT_EVENT_TYPES,
-  type RaccountEventType,
+  parseReducatesAccountWebhook,
+  REDUCATES_ACCOUNT_EVENT_TYPES,
+  type ReducatesAccountEventType,
   type UnknownWebhookEvent,
   type WebhookEvent,
 } from "../webhooks/payload";
 import { accountWebhookHeader } from "../webhooks/headers";
-import { verifyRaccountWebhook } from "../webhooks/verifier";
+import { verifyReducatesAccountWebhook } from "../webhooks/verifier";
 import {
   appendSetCookies,
   buildClearFlowCookies,
@@ -30,9 +30,9 @@ import {
   type SilentCheckedCookieOptions,
 } from "./silent";
 
-const SILENT_FLOW_COOKIE_NAME = "raccount_sso_silent";
+const SILENT_FLOW_COOKIE_NAME = "reducates_account_sso_silent";
 
-export interface RaccountRouterPaths {
+export interface ReducatesAccountRouterPaths {
   login?: string;
   register?: string;
   silent?: string;
@@ -41,37 +41,37 @@ export interface RaccountRouterPaths {
   webhook?: string;
 }
 
-const DEFAULT_PATHS: Required<RaccountRouterPaths> = {
-  login: "/api/raccount/login",
-  register: "/api/raccount/register",
-  silent: "/api/raccount/silent",
-  callback: "/api/raccount/callback",
-  logout: "/api/raccount/logout",
-  webhook: "/api/raccount/webhook",
+const DEFAULT_PATHS: Required<ReducatesAccountRouterPaths> = {
+  login: "/api/reducates-account/login",
+  register: "/api/reducates-account/register",
+  silent: "/api/reducates-account/silent",
+  callback: "/api/reducates-account/callback",
+  logout: "/api/reducates-account/logout",
+  webhook: "/api/reducates-account/webhook",
 };
 
 /** Called after a successful code exchange. Establish the app session here; return a `Response` whose `Set-Cookie` headers get merged into the redirect. */
-export type RaccountOnLogin = (input: {
+export type ReducatesAccountOnLogin = (input: {
   userinfo: UserInfo;
   tokens: TokenPair;
   request: Request;
 }) => Promise<Response | void> | Response | void;
 
-export interface RaccountRouterOptions {
-  config: RaccountSsoOptions;
+export interface ReducatesAccountRouterOptions {
+  config: ReducatesAccountSsoOptions;
   /** Required: create the local session from `userinfo` / `tokens`. */
-  onLogin: RaccountOnLogin;
+  onLogin: ReducatesAccountOnLogin;
   /** Tear the local session down during logout. */
   onLogout?: (request: Request) => Promise<void> | void;
   /** Supply the current tokens so logout can revoke them server-side. */
   onGetTokens?: (request: Request) => Promise<{ accessToken?: string; refreshToken?: string } | null | undefined>;
   /** Handlers per known event type. A throwing handler makes the router answer 500 so Reducates Account retries. */
   onEvent?: {
-    [K in RaccountEventType]?: (event: Extract<WebhookEvent, { type: K }>) => Promise<void> | void;
+    [K in ReducatesAccountEventType]?: (event: Extract<WebhookEvent, { type: K }>) => Promise<void> | void;
   };
   /** Catch-all for event types this SDK version does not know. */
   onUnknownEvent?: (event: UnknownWebhookEvent) => Promise<void> | void;
-  /** Persist `X-RAccount-Event-Id` (e.g. Redis SET NX) and return true for deliveries already processed. */
+  /** Persist `X-Reducates-Account-Event-Id` (e.g. Redis SET NX) and return true for deliveries already processed. */
   isDuplicateEvent?: (eventId: string) => Promise<boolean> | boolean;
   redirects?: {
     afterLogin?: string;
@@ -88,7 +88,7 @@ export interface RaccountRouterOptions {
     secrets: string[];
     toleranceSec?: number;
   };
-  paths?: RaccountRouterPaths;
+  paths?: ReducatesAccountRouterPaths;
   /** Redirect to the signed IdP global logout URL on POST logout. Defaults to `true`. */
   globalLogout?: boolean;
   /** Registered post-logout redirect URI passed to the signed IdP logout endpoint. */
@@ -102,20 +102,20 @@ export interface RaccountRouterOptions {
   };
 }
 
-export interface RaccountRouter {
+export interface ReducatesAccountRouter {
   GET(request: Request): Promise<Response>;
   POST(request: Request): Promise<Response>;
 }
 
 /**
  * Creates the `GET`/`POST` route handlers for a single Next.js App Router catch-all
- * (`src/app/api/raccount/[...raccount]/route.ts`), based only on standard
+ * (`src/app/api/reducates-account/[...reducatesAccount]/route.ts`), based only on standard
  * `Request`/`Response` — runs on Node, Bun, and Edge runtimes.
  *
  * Routes (defaults): `GET …/login`, `GET …/register`, `GET …/silent`, `GET …/callback`, `POST …/logout`, `POST …/webhook`.
  */
-export function createRaccountRouter(options: RaccountRouterOptions): RaccountRouter {
-  const client: RaccountClient = createRaccountClient(resolveConfig(options.config));
+export function createReducatesAccountRouter(options: ReducatesAccountRouterOptions): ReducatesAccountRouter {
+  const client: ReducatesAccountClient = createReducatesAccountClient(resolveConfig(options.config));
 
   const redirects = {
     afterLogin: options.redirects?.afterLogin ?? "/",
@@ -264,7 +264,7 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
       }
       return new Response(null, { status: 302, headers });
     } catch (error) {
-      if (error instanceof RaccountError) {
+      if (error instanceof ReducatesAccountError) {
         // InvalidGrantError means the token family was revoked — the user must re-authenticate.
         console.warn(`@reducates-account/sdk: login flow failed (${error.name}: ${error.message}).`);
       } else {
@@ -327,7 +327,7 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
       return new Response(null, { status: 500 });
     }
 
-    const verification = await verifyRaccountWebhook({
+    const verification = await verifyReducatesAccountWebhook({
       rawBody,
       headers: request.headers,
       secrets: webhook.secrets,
@@ -343,15 +343,15 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
       return ok();
     }
 
-    const event = parseRaccountWebhook(rawBody, request.headers);
+    const event = parseReducatesAccountWebhook(rawBody, request.headers);
     if (event === null) {
       console.error(`@reducates-account/sdk: webhook ${eventId} has a valid signature but an unparseable body; requesting retry.`);
       return new Response(null, { status: 500 });
     }
 
     try {
-      if ((RACCOUNT_EVENT_TYPES as readonly string[]).includes(event.type)) {
-        const handler = options.onEvent?.[event.type as RaccountEventType] as
+      if ((REDUCATES_ACCOUNT_EVENT_TYPES as readonly string[]).includes(event.type)) {
+        const handler = options.onEvent?.[event.type as ReducatesAccountEventType] as
           | ((event: WebhookEvent) => Promise<void> | void)
           | undefined;
         if (handler) await handler(event);
@@ -383,20 +383,4 @@ export function createRaccountRouter(options: RaccountRouterOptions): RaccountRo
     GET: (request) => dispatch(request, "GET"),
     POST: (request) => dispatch(request, "POST"),
   };
-}
-
-/** Mount under /api/reducates-account. Keep the legacy router mounted during the callback cutover. */
-export function createReducatesAccountRouter(options: RaccountRouterOptions): RaccountRouter {
-  return createRaccountRouter({
-    ...options,
-    paths: {
-      login: "/api/reducates-account/login",
-      register: "/api/reducates-account/register",
-      silent: "/api/reducates-account/silent",
-      callback: "/api/reducates-account/callback",
-      logout: "/api/reducates-account/logout",
-      webhook: "/api/reducates-account/webhook",
-      ...options.paths,
-    },
-  });
 }

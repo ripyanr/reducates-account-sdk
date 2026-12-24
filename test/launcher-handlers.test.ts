@@ -24,10 +24,10 @@ function configWith(fetchImpl: ReturnType<typeof vi.fn> = vi.fn()) {
   };
 }
 
-const browserRequest = () => new Request("https://app.example.com/api/raccount/launcher");
+const browserRequest = () => new Request("https://app.example.com/api/reducates-account/launcher");
 
 const probeRequest = (body: unknown) =>
-  new Request("https://app.example.com/api/raccount/launcher/access", {
+  new Request("https://app.example.com/api/reducates-account/launcher/access", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: typeof body === "string" ? body : JSON.stringify(body),

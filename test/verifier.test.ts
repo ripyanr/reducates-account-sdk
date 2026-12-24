@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { verifyRaccountWebhook } from "../src/webhooks/verifier";
+import { verifyReducatesAccountWebhook } from "../src/webhooks/verifier";
 
 const SECRET = "whsec_0123456789abcdef0123456789abcdef";
 const PREVIOUS_SECRET = "whsec_old456789abcdef0123456789abcdef";
@@ -25,40 +25,40 @@ function timestampHeader(skewSeconds: number): string {
 
 function headers(overrides: Record<string, string | null>): Record<string, string> {
   const headers: Record<string, string> = {
-    "x-raccount-signature": sign(BODY, SECRET),
-    "x-raccount-timestamp": timestampHeader(0),
+    "x-reducates-account-signature": sign(BODY, SECRET),
+    "x-reducates-account-timestamp": timestampHeader(0),
     ...overrides,
   } as Record<string, string>;
   for (const [key, value] of Object.entries(headers)) if (value === null) delete headers[key];
   return headers;
 }
 
-describe("verifyRaccountWebhook", () => {
+describe("verifyReducatesAccountWebhook", () => {
   it("accepts a correctly signed fresh delivery", async () => {
-    const result = await verifyRaccountWebhook({ rawBody: BODY, headers: headers({}), secrets: [SECRET] });
+    const result = await verifyReducatesAccountWebhook({ rawBody: BODY, headers: headers({}), secrets: [SECRET] });
     expect(result).toEqual({ ok: true });
   });
 
   it("accepts the previous secret during rotation", async () => {
-    const result = await verifyRaccountWebhook({
+    const result = await verifyReducatesAccountWebhook({
       rawBody: BODY,
-      headers: headers({ "x-raccount-signature": sign(BODY, PREVIOUS_SECRET) }),
+      headers: headers({ "x-reducates-account-signature": sign(BODY, PREVIOUS_SECRET) }),
       secrets: [NEW_SECRET, PREVIOUS_SECRET],
     });
     expect(result).toEqual({ ok: true });
   });
 
   it("rejects a signature from a wrong secret", async () => {
-    const result = await verifyRaccountWebhook({
+    const result = await verifyReducatesAccountWebhook({
       rawBody: BODY,
-      headers: headers({ "x-raccount-signature": sign(BODY, "wrong-secret-wrong-secret-wrong!") }),
+      headers: headers({ "x-reducates-account-signature": sign(BODY, "wrong-secret-wrong-secret-wrong!") }),
       secrets: [SECRET],
     });
     expect(result).toEqual({ ok: false, reason: "signature-mismatch" });
   });
 
   it("rejects a signature computed over a different body", async () => {
-    const result = await verifyRaccountWebhook({
+    const result = await verifyReducatesAccountWebhook({
       rawBody: `${BODY} `,
       headers: headers({}),
       secrets: [SECRET],
@@ -68,9 +68,9 @@ describe("verifyRaccountWebhook", () => {
 
   it("rejects uppercase hex signatures as malformed", async () => {
     const signature = sign(BODY, SECRET).toUpperCase();
-    const result = await verifyRaccountWebhook({
+    const result = await verifyReducatesAccountWebhook({
       rawBody: BODY,
-      headers: headers({ "x-raccount-signature": signature }),
+      headers: headers({ "x-reducates-account-signature": signature }),
       secrets: [SECRET],
     });
     expect(result).toEqual({ ok: false, reason: "malformed-signature" });
@@ -78,21 +78,21 @@ describe("verifyRaccountWebhook", () => {
 
   it("rejects missing and short signatures", async () => {
     expect(
-      await verifyRaccountWebhook({ rawBody: BODY, headers: headers({ "x-raccount-signature": null }), secrets: [SECRET] }),
+      await verifyReducatesAccountWebhook({ rawBody: BODY, headers: headers({ "x-reducates-account-signature": null }), secrets: [SECRET] }),
     ).toEqual({ ok: false, reason: "missing-signature" });
 
     expect(
-      await verifyRaccountWebhook({
+      await verifyReducatesAccountWebhook({
         rawBody: BODY,
-        headers: headers({ "x-raccount-signature": "sha256=abc123" }),
+        headers: headers({ "x-reducates-account-signature": "sha256=abc123" }),
         secrets: [SECRET],
       }),
     ).toEqual({ ok: false, reason: "malformed-signature" });
 
     expect(
-      await verifyRaccountWebhook({
+      await verifyReducatesAccountWebhook({
         rawBody: BODY,
-        headers: headers({ "x-raccount-signature": sign(BODY, SECRET).replace("sha256=", "") }),
+        headers: headers({ "x-reducates-account-signature": sign(BODY, SECRET).replace("sha256=", "") }),
         secrets: [SECRET],
       }),
     ).toEqual({ ok: false, reason: "malformed-signature" });
@@ -100,27 +100,27 @@ describe("verifyRaccountWebhook", () => {
 
   it("accepts a timestamp within the tolerance window", async () => {
     expect(
-      await verifyRaccountWebhook({
+      await verifyReducatesAccountWebhook({
         rawBody: BODY,
-        headers: headers({ "x-raccount-timestamp": timestampHeader(-299) }),
+        headers: headers({ "x-reducates-account-timestamp": timestampHeader(-299) }),
         secrets: [SECRET],
       }),
     ).toEqual({ ok: true });
   });
 
   it("rejects stale timestamps (older than 300s)", async () => {
-    const result = await verifyRaccountWebhook({
+    const result = await verifyReducatesAccountWebhook({
       rawBody: BODY,
-      headers: headers({ "x-raccount-timestamp": timestampHeader(-301) }),
+      headers: headers({ "x-reducates-account-timestamp": timestampHeader(-301) }),
       secrets: [SECRET],
     });
     expect(result).toEqual({ ok: false, reason: "stale-timestamp" });
   });
 
   it("rejects far-future timestamps symmetrically", async () => {
-    const result = await verifyRaccountWebhook({
+    const result = await verifyReducatesAccountWebhook({
       rawBody: BODY,
-      headers: headers({ "x-raccount-timestamp": timestampHeader(400) }),
+      headers: headers({ "x-reducates-account-timestamp": timestampHeader(400) }),
       secrets: [SECRET],
     });
     expect(result).toEqual({ ok: false, reason: "stale-timestamp" });
@@ -128,22 +128,22 @@ describe("verifyRaccountWebhook", () => {
 
   it("rejects unparseable and missing timestamps", async () => {
     expect(
-      await verifyRaccountWebhook({
+      await verifyReducatesAccountWebhook({
         rawBody: BODY,
-        headers: headers({ "x-raccount-timestamp": "not-a-date" }),
+        headers: headers({ "x-reducates-account-timestamp": "not-a-date" }),
         secrets: [SECRET],
       }),
     ).toEqual({ ok: false, reason: "bad-timestamp" });
 
     expect(
-      await verifyRaccountWebhook({ rawBody: BODY, headers: headers({ "x-raccount-timestamp": null }), secrets: [SECRET] }),
+      await verifyReducatesAccountWebhook({ rawBody: BODY, headers: headers({ "x-reducates-account-timestamp": null }), secrets: [SECRET] }),
     ).toEqual({ ok: false, reason: "missing-timestamp" });
   });
 
   it("honors a custom tolerance", async () => {
-    const result = await verifyRaccountWebhook({
+    const result = await verifyReducatesAccountWebhook({
       rawBody: BODY,
-      headers: headers({ "x-raccount-timestamp": timestampHeader(-60) }),
+      headers: headers({ "x-reducates-account-timestamp": timestampHeader(-60) }),
       secrets: [SECRET],
       toleranceSec: 30,
     });
@@ -152,9 +152,9 @@ describe("verifyRaccountWebhook", () => {
 
   it("works with a Headers instance", async () => {
     const h = new Headers();
-    h.set("X-RAccount-Signature", sign(BODY, SECRET));
-    h.set("X-RAccount-Timestamp", timestampHeader(0));
-    const result = await verifyRaccountWebhook({ rawBody: BODY, headers: h, secrets: [SECRET] });
+    h.set("X-Reducates-Account-Signature", sign(BODY, SECRET));
+    h.set("X-Reducates-Account-Timestamp", timestampHeader(0));
+    const result = await verifyReducatesAccountWebhook({ rawBody: BODY, headers: h, secrets: [SECRET] });
     expect(result).toEqual({ ok: true });
   });
 });
