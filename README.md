@@ -311,6 +311,7 @@ const router = createReducatesAccountRouter({
 Security properties (all covered by the test suite):
 
 - **State**: 32 random bytes (64 hex), single-use — the cookie is cleared the moment the callback reads it — compared in constant time, TTL 600 s.
+- **Several tabs**: each sign-in has a cookie of its own (`reducates_account_sso_flow_…`), so tabs that sign in at once can all finish. At most 10 are kept; the oldest go first.
 - **PKCE S256 always**; verifier never leaves the server (httpOnly cookie, never a query parameter).
 - **Cookies**: `HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS, `Max-Age=600`, scoped to the route prefix. Tokens are never placed in JS-readable cookies.
 - **Open-redirect protection**: `?next=` accepts only relative paths (`/…`, never `//` or `\`) or same-origin absolute URLs; everything else falls back to `afterLogin`.
@@ -355,7 +356,7 @@ Before the SDK can talk to your Reducates Account server, an operator must:
 | `TokenExchangeFailedError` `invalid_client` | Wrong client id/secret | Compare `REDUCATES_ACCOUNT_SSO_CLIENT_ID/SECRET` with the admin panel |
 | Webhook `signature-mismatch` | Endpoint secret out of sync, or the body was re-encoded before verifying | Verify against the **raw** body; check rotation env vars |
 | Webhook `stale-timestamp` | Clock skew > 300 s, or genuine replay | Sync NTP; rely on event-id dedup as the authoritative replay guard |
-| Login returns to `onError` instantly | State cookie missing (blocked?) or `redirect_uri` mismatch | Ensure cookies are sent; the redirect URI must match the registered one exactly |
+| Login returns to `onError` instantly | Flow cookie missing (blocked, or older than 10 minutes?) or `redirect_uri` mismatch | Ensure cookies are sent; the redirect URI must match the registered one exactly |
 | `ConfigurationInvalidError: … must use HTTPS` | Plain-HTTP server URL in production | Use HTTPS, or `REDUCATES_ACCOUNT_SSO_ALLOW_INSECURE=1` with a loopback host in dev only |
 
 ## Directory sync (client only)
@@ -386,4 +387,4 @@ identity server and the other Reducates product repositories are proprietary.
 
 Run `pnpm install --frozen-lockfile`, `pnpm test`, and `pnpm typecheck` from the release checkout. Run `npm pack --dry-run` to build and inspect the package. The archive should contain the root and `/next` entry points for both ESM and CommonJS, with their declarations.
 
-Stage `@reducates-account/sdk@0.6.0` from the verified checkout using `npm stage publish`. Review and approve the staged publish as a package maintainer. Once the public registry serves that version, test a clean installation before switching applications. Keep existing `raccount-sso` and `reducates-account-sso` releases available during migration.
+Stage `@reducates-account/sdk@<version>` from the verified checkout using `npm stage publish`. Review and approve the staged publish as a package maintainer. Once the public registry serves that version, test a clean installation before switching applications. Keep existing `raccount-sso` and `reducates-account-sso` releases available during migration.

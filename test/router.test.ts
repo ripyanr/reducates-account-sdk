@@ -39,32 +39,35 @@ function makeBackendMock(overrides: { token?: ResponseInit["status"]; tokenBody?
   return impl;
 }
 
-function cookiesOf(response: Response): Record<string, string> {
-  const jar: Record<string, string> = {};
-  for (const line of response.headers.getSetCookie()) {
-    const pair = line.split(";")[0]!;
-    const eq = pair.indexOf("=");
-    jar[pair.slice(0, eq)] = decodeURIComponent(pair.slice(eq + 1));
-  }
-  return jar;
-}
-
 function setCookieLines(response: Response): string[] {
   return response.headers.getSetCookie();
+}
+
+const FLOW_PREFIX = "reducates_account_sso_flow_";
+
+/** The cookie of the sign-in a response starts, as `name=value`. */
+function flowCookieOf(response: Response): string {
+  const line = setCookieLines(response).find((line) => line.startsWith(FLOW_PREFIX) && !line.includes("Max-Age=0"));
+  return line?.split(";")[0] ?? "";
+}
+
+/** What that cookie keeps. */
+function flowOf(response: Response) {
+  const pair = flowCookieOf(response);
+  const [state, verifier, silent, returnTo] = JSON.parse(decodeURIComponent(pair.slice(pair.indexOf("=") + 1)));
+  return { state, verifier, silent, returnTo: returnTo ?? undefined } as { state: string; verifier: string; silent: boolean; returnTo?: string };
 }
 
 async function loginAndGetFlow(router: { GET(request: Request): Promise<Response> }, next?: string) {
   const query = next ? `?next=${encodeURIComponent(next)}` : "";
   const response = await router.GET(new Request(`https://app.example.com/api/reducates-account/login${query}`));
   expect(response.status).toBe(302);
-  const cookies = cookiesOf(response);
   const location = new URL(response.headers.get("location")!);
   return {
+    ...flowOf(response),
     response,
-    cookies,
+    cookie: flowCookieOf(response),
     cookieLines: setCookieLines(response),
-    state: cookies.reducates_account_sso_state,
-    verifier: cookies.reducates_account_sso_verifier,
     location,
   };
 }
@@ -101,7 +104,7 @@ describe("GET /api/reducates-account/login", () => {
 
     expect(flow.state).toMatch(/^[0-9a-f]{64}$/);
     expect(flow.verifier).toMatch(/^[A-Za-z0-9_-]{86}$/);
-    expect(flow.cookieLines).toHaveLength(2);
+    expect(flow.cookieLines).toHaveLength(1);
     for (const line of flow.cookieLines) {
       expect(line).toContain("HttpOnly");
       expect(line).toContain("SameSite=Lax");
@@ -111,21 +114,21 @@ describe("GET /api/reducates-account/login", () => {
     }
   });
 
-  it("stores a sanitized ?next= in the returnTo cookie", async () => {
+  it("stores a sanitized ?next= with the flow", async () => {
     const impl = makeBackendMock();
     const router = createReducatesAccountRouter({ config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch }, onLogin: vi.fn() });
     const flow = await loginAndGetFlow(router, "/dashboard");
-    expect(flow.cookies.reducates_account_sso_return_to).toBe("/dashboard");
-    expect(flow.cookieLines).toHaveLength(3);
+    expect(flow.returnTo).toBe("/dashboard");
+    expect(flow.cookieLines).toHaveLength(1);
   });
 
   it.each(["//evil.com", "https://evil.com", "http://evil.com/x", "\\evil.com", "/\\evil.com", "javascript:alert(1)", ""])(
-    "rejects unsafe next=%p and stores no returnTo cookie",
+    "rejects unsafe next=%p and stores no destination",
     async (next) => {
       const impl = makeBackendMock();
       const router = createReducatesAccountRouter({ config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch }, onLogin: vi.fn() });
       const flow = await loginAndGetFlow(router, next);
-      expect(flow.cookies.reducates_account_sso_return_to).toBeUndefined();
+      expect(flow.returnTo).toBeUndefined();
     },
   );
 
@@ -133,7 +136,7 @@ describe("GET /api/reducates-account/login", () => {
     const impl = makeBackendMock();
     const router = createReducatesAccountRouter({ config: { ...CONFIG, fetchImpl: impl as unknown as typeof fetch }, onLogin: vi.fn() });
     const flow = await loginAndGetFlow(router, "https://app.example.com/settings");
-    expect(flow.cookies.reducates_account_sso_return_to).toBe("https://app.example.com/settings");
+    expect(flow.returnTo).toBe("https://app.example.com/settings");
   });
 
   it("supports prompt via config", async () => {
@@ -158,19 +161,7 @@ describe("GET /api/reducates-account/callback", () => {
     return { router, onLogin };
   }
 
-  function callbackRequest(
-    state: string | undefined,
-    verifier: string | undefined,
-    query: string,
-    returnTo?: string,
-  ): Request {
-    const cookie = [
-      state ? `reducates_account_sso_state=${state}` : "",
-      verifier ? `reducates_account_sso_verifier=${verifier}` : "",
-      returnTo ? `reducates_account_sso_return_to=${encodeURIComponent(returnTo)}` : "",
-    ]
-      .filter(Boolean)
-      .join("; ");
+  function callbackRequest(cookie: string, query: string): Request {
     return new Request(`https://app.example.com/api/reducates-account/callback${query}`, {
       headers: cookie ? { cookie } : {},
     });
@@ -182,7 +173,7 @@ describe("GET /api/reducates-account/callback", () => {
     const flow = await loginAndGetFlow(router);
 
     const response = await router.GET(
-      callbackRequest(flow.state, flow.verifier, `?code=abc123&state=${flow.state}`),
+      callbackRequest(flow.cookie, `?code=abc123&state=${flow.state}`),
     );
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/home");
@@ -206,23 +197,21 @@ describe("GET /api/reducates-account/callback", () => {
     const { router } = makeRouter(impl);
     const flow = await loginAndGetFlow(router);
     const response = await router.GET(
-      callbackRequest(flow.state, flow.verifier, `?code=abc&state=${flow.state}&redirect_uri=https://evil.com/cb`),
+      callbackRequest(flow.cookie, `?code=abc&state=${flow.state}&redirect_uri=https://evil.com/cb`),
     );
     expect(response.status).toBe(302);
     const tokenCall = (impl.mock.calls.find((call) => String(call[0]).endsWith("/oauth/token")) ?? []) as unknown as FetchCall;
     expect(new URLSearchParams(String(tokenCall[1]?.body ?? "")).get("redirect_uri")).toBe(CONFIG.redirectUri);
   });
 
-  it("clears the single-use state and verifier cookies and checked cookie on success", async () => {
+  it("clears the single-use flow cookie and checked cookie on success", async () => {
     const impl = makeBackendMock();
     const { router } = makeRouter(impl);
     const flow = await loginAndGetFlow(router);
-    const response = await router.GET(callbackRequest(flow.state, flow.verifier, `?code=abc&state=${flow.state}`));
+    const response = await router.GET(callbackRequest(flow.cookie, `?code=abc&state=${flow.state}`));
     const clears = setCookieLines(response).filter((line) => line.includes("Max-Age=0"));
     expect(clears.map((line) => line.split("=")[0])).toEqual([
-      "reducates_account_sso_state",
-      "reducates_account_sso_verifier",
-      "reducates_account_sso_return_to",
+      flow.cookie.split("=")[0],
       "reducates_account_sso_checked",
     ]);
   });
@@ -231,7 +220,7 @@ describe("GET /api/reducates-account/callback", () => {
     const impl = makeBackendMock();
     const { router, onLogin } = makeRouter(impl);
     const flow = await loginAndGetFlow(router);
-    const response = await router.GET(callbackRequest(flow.state, flow.verifier, "?code=abc&state=tampered"));
+    const response = await router.GET(callbackRequest(flow.cookie, "?code=abc&state=tampered"));
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/login?error=sso");
     expect(onLogin).not.toHaveBeenCalled();
@@ -241,7 +230,7 @@ describe("GET /api/reducates-account/callback", () => {
     const impl = makeBackendMock();
     const { router, onLogin } = makeRouter(impl);
     const flow = await loginAndGetFlow(router);
-    const response = await router.GET(callbackRequest(undefined, undefined, `?code=abc&state=${flow.state}`));
+    const response = await router.GET(callbackRequest("", `?code=abc&state=${flow.state}`));
     expect(response.headers.get("location")).toBe("/login?error=sso");
     expect(onLogin).not.toHaveBeenCalled();
   });
@@ -250,10 +239,93 @@ describe("GET /api/reducates-account/callback", () => {
     const impl = makeBackendMock({ token: 400, tokenBody: { error: "invalid_grant", error_description: "code already redeemed" } });
     const { router, onLogin } = makeRouter(impl);
     const flow = await loginAndGetFlow(router);
-    const response = await router.GET(callbackRequest(flow.state, flow.verifier, `?code=abc&state=${flow.state}`));
+    const response = await router.GET(callbackRequest(flow.cookie, `?code=abc&state=${flow.state}`));
     expect(response.headers.get("location")).toBe("/login?error=sso");
     expect(onLogin).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalled();
+  });
+
+  it("lets every tab finish its own sign-in, in any order", async () => {
+    const impl = makeBackendMock();
+    const { router, onLogin } = makeRouter(impl);
+    const flows = [
+      await loginAndGetFlow(router, "/one"),
+      await loginAndGetFlow(router, "/two"),
+      await loginAndGetFlow(router, "/three"),
+    ];
+    const jar = flows.map((flow) => flow.cookie).join("; ");
+
+    for (const flow of [flows[1]!, flows[2]!, flows[0]!]) {
+      const response = await router.GET(callbackRequest(jar, `?code=abc&state=${flow.state}`));
+      expect(response.headers.get("location")).toBe(flow.returnTo);
+      const cleared = setCookieLines(response).filter((line) => line.startsWith(FLOW_PREFIX));
+      expect(cleared.map((line) => line.split("=")[0])).toEqual([flow.cookie.split("=")[0]]);
+      const tokenCall = impl.mock.calls.filter((call) => String(call[0]).endsWith("/oauth/token")).at(-1) as unknown as FetchCall;
+      expect(new URLSearchParams(String(tokenCall[1]?.body)).get("code_verifier")).toBe(flow.verifier);
+    }
+    expect(onLogin).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not take a silent check in one tab for the sign-in in another", async () => {
+    const { router } = makeRouter(makeBackendMock());
+    const silent = await router.GET(new Request("https://app.example.com/api/reducates-account/silent?next=%2Fpricing"));
+    const login = await loginAndGetFlow(router);
+    const jar = `${flowCookieOf(silent)}; ${login.cookie}`;
+
+    const failed = await router.GET(callbackRequest(jar, `?error=login_required&state=${login.state}`));
+    expect(failed.headers.get("location")).toBe("/login?error=sso");
+    const checked = await router.GET(callbackRequest(jar, `?error=login_required&state=${flowOf(silent).state}`));
+    expect(checked.headers.get("location")).toBe("/pricing");
+  });
+
+  it("leaves other sign-ins alone when a callback matches none", async () => {
+    const { router } = makeRouter(makeBackendMock());
+    const flow = await loginAndGetFlow(router);
+    for (const query of ["?code=abc&state=tampered", `?code=abc&state=${flow.state.slice(0, 16)}x`, "?error=access_denied", "?code=abc"]) {
+      const response = await router.GET(callbackRequest(flow.cookie, query));
+      expect(response.headers.get("location")).toBe("/login?error=sso");
+      expect(setCookieLines(response)).toEqual([]);
+    }
+  });
+
+  it.each(["not-json", "null", "{}", '["only-state"]', "[1,2,3]"])("rejects a damaged flow cookie (%s)", async (value) => {
+    const { router, onLogin } = makeRouter(makeBackendMock());
+    const flow = await loginAndGetFlow(router);
+    const cookie = `${flow.cookie.split("=")[0]}=${encodeURIComponent(value)}`;
+    const response = await router.GET(callbackRequest(cookie, `?code=abc&state=${flow.state}`));
+    expect(response.headers.get("location")).toBe("/login?error=sso");
+    expect(onLogin).not.toHaveBeenCalled();
+  });
+
+  it("forgets the oldest sign-ins before the cookies outgrow the request header", async () => {
+    const { router } = makeRouter(makeBackendMock());
+    const start = async (jar: string[], next: string) => {
+      const response = await router.GET(
+        new Request(`https://app.example.com/api/reducates-account/login?next=${encodeURIComponent(next)}`, {
+          headers: { cookie: ["theme=dark", ...jar].join("; ") },
+        }),
+      );
+      const gone = setCookieLines(response).filter((line) => line.includes("Max-Age=0")).map((line) => line.split("=")[0]);
+      return [...jar.filter((pair) => !gone.includes(pair.split("=")[0])), flowCookieOf(response)];
+    };
+
+    let short: string[] = [];
+    let long: string[] = [];
+    for (let i = 0; i < 14; i++) {
+      short = await start(short, "/dashboard");
+      long = await start(long, `/search?q=${"a".repeat(1500)}`);
+    }
+    expect(short).toHaveLength(10);
+    expect(long.length).toBeGreaterThanOrEqual(2);
+    expect(long.join("; ").length).toBeLessThan(6000);
+  });
+
+  it("gives up the destination rather than the sign-in when a cookie cannot hold it", async () => {
+    const { router } = makeRouter(makeBackendMock());
+    const flow = await loginAndGetFlow(router, `/search?q=${"a".repeat(5000)}`);
+    expect(flow.returnTo).toBeUndefined();
+    const response = await router.GET(callbackRequest(flow.cookie, `?code=abc&state=${flow.state}`));
+    expect(response.headers.get("location")).toBe("/home");
   });
 
   it("redirects to onError without echoing provider error details", async () => {
@@ -279,18 +351,18 @@ describe("GET /api/reducates-account/callback", () => {
       redirects: { afterLogin: "/home" },
     });
     const flow = await loginAndGetFlow(router);
-    const response = await router.GET(callbackRequest(flow.state, flow.verifier, `?code=abc&state=${flow.state}`));
+    const response = await router.GET(callbackRequest(flow.cookie, `?code=abc&state=${flow.state}`));
     const names = setCookieLines(response).map((line) => line.split("=")[0]);
     expect(names).toContain("app_session");
-    expect(names).toContain("reducates_account_sso_state"); // flow cookies still cleared
+    expect(names).toContain(flow.cookie.split("=")[0]); // the flow cookie is still cleared
   });
 
-  it("redirects to the returnTo cookie when present", async () => {
+  it("redirects to the destination kept with the flow", async () => {
     const impl = makeBackendMock();
     const { router } = makeRouter(impl);
     const flow = await loginAndGetFlow(router, "/dashboard");
     const response = await router.GET(
-      callbackRequest(flow.state, flow.verifier, `?code=abc&state=${flow.state}`, "/dashboard"),
+      callbackRequest(flow.cookie, `?code=abc&state=${flow.state}`),
     );
     expect(response.headers.get("location")).toBe("/dashboard");
   });
@@ -304,18 +376,12 @@ describe("GET /api/reducates-account/callback", () => {
       redirects: { afterLogin: "/home", onError: "/auth/sso-error" },
       silentCooldownSec: 180,
     });
+    const start = await router.GET(new Request("https://app.example.com/api/reducates-account/silent?next=%2Fpricing"));
     const response = await router.GET(
-      new Request("https://app.example.com/api/reducates-account/callback?error=login_required&state=s1", {
-        headers: {
-          cookie: [
-            "reducates_account_sso_state=s1",
-            "reducates_account_sso_verifier=v1",
-            `reducates_account_sso_return_to=${encodeURIComponent("/pricing")}`,
-            "reducates_account_sso_silent=1",
-            "reducates_account_sso_epoch=epoch-42",
-          ].join("; "),
-        },
-      }),
+      callbackRequest(
+        `${flowCookieOf(start)}; reducates_account_sso_epoch=epoch-42`,
+        `?error=login_required&state=${flowOf(start).state}`,
+      ),
     );
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/pricing");
@@ -323,7 +389,7 @@ describe("GET /api/reducates-account/callback", () => {
     expect(warnSpy).not.toHaveBeenCalled();
 
     const lines = setCookieLines(response);
-    expect(lines.some((line) => line.startsWith("reducates_account_sso_silent=") && line.includes("Max-Age=0"))).toBe(true);
+    expect(lines.some((line) => line.startsWith(FLOW_PREFIX) && line.includes("Max-Age=0"))).toBe(true);
     const checked = lines.find((line) => line.startsWith("reducates_account_sso_checked="));
     expect(checked).toBeDefined();
     expect(checked).toContain("reducates_account_sso_checked=epoch-42");
@@ -342,10 +408,9 @@ describe("GET /api/reducates-account/callback", () => {
       onLogin: vi.fn(),
       redirects: { afterLogin: "/home", onError: "/auth/sso-error" },
     });
+    const start = await router.GET(new Request("https://app.example.com/api/reducates-account/silent"));
     const response = await router.GET(
-      new Request("https://app.example.com/api/reducates-account/callback?error=login_required&state=s1", {
-        headers: { cookie: "reducates_account_sso_silent=1" },
-      }),
+      callbackRequest(flowCookieOf(start), `?error=login_required&state=${flowOf(start).state}`),
     );
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/home");
@@ -381,14 +446,14 @@ describe("GET /api/reducates-account/register and GET /api/reducates-account/sil
     const location = new URL(response.headers.get("location")!);
     expect(location.searchParams.get("prompt")).toBe("create");
     expect(location.searchParams.get("response_mode")).toBeNull();
-    const cookies = cookiesOf(response);
-    expect(cookies.reducates_account_sso_state).toMatch(/^[0-9a-f]{64}$/);
-    expect(cookies.reducates_account_sso_verifier).toMatch(/^[A-Za-z0-9_-]{86}$/);
-    expect(cookies.reducates_account_sso_return_to).toBe("/welcome");
-    expect(cookies.reducates_account_sso_silent).toBeUndefined();
+    const flow = flowOf(response);
+    expect(flow.state).toMatch(/^[0-9a-f]{64}$/);
+    expect(flow.verifier).toMatch(/^[A-Za-z0-9_-]{86}$/);
+    expect(flow.returnTo).toBe("/welcome");
+    expect(flow.silent).toBe(false);
   });
 
-  it("redirects /silent with prompt=none, response_mode=query, and host-only silent cookie", async () => {
+  it("redirects /silent with prompt=none, response_mode=query, and a flow marked silent", async () => {
     const router = createReducatesAccountRouter({
       config: { ...CONFIG, fetchImpl: makeBackendMock() as unknown as typeof fetch },
       onLogin: vi.fn(),
@@ -399,16 +464,7 @@ describe("GET /api/reducates-account/register and GET /api/reducates-account/sil
     const location = new URL(response.headers.get("location")!);
     expect(location.searchParams.get("prompt")).toBe("none");
     expect(location.searchParams.get("response_mode")).toBe("query");
-    const lines = setCookieLines(response);
-    const silentLine = lines.find((line) => line.startsWith("reducates_account_sso_silent="));
-    expect(silentLine).toBeDefined();
-    expect(silentLine).toContain("reducates_account_sso_silent=1");
-    expect(silentLine).toContain("Path=/api/reducates-account");
-    expect(silentLine).toContain("HttpOnly");
-    expect(silentLine).toContain("SameSite=Lax");
-    expect(silentLine).toContain("Secure");
-    expect(silentLine).not.toContain("Domain=");
-    expect(cookiesOf(response).reducates_account_sso_return_to).toBe("/dashboard");
+    expect(flowOf(response)).toMatchObject({ silent: true, returnTo: "/dashboard" });
   });
 });
 
@@ -426,7 +482,13 @@ describe("POST /api/reducates-account/logout", () => {
       postLogoutRedirectUri: "https://app.example.com/bye",
     });
 
-    const response = await router.POST(new Request("https://app.example.com/api/reducates-account/logout", { method: "POST" }));
+    const flows = [await loginAndGetFlow(router), await loginAndGetFlow(router)];
+    const response = await router.POST(
+      new Request("https://app.example.com/api/reducates-account/logout", {
+        method: "POST",
+        headers: { cookie: flows.map((flow) => flow.cookie).join("; ") },
+      }),
+    );
     expect(response.status).toBe(302);
     const location = new URL(response.headers.get("location")!);
     expect(location.origin + location.pathname).toBe("https://account.example.com/oauth/logout");
@@ -442,7 +504,9 @@ describe("POST /api/reducates-account/logout", () => {
     expect(onLogout).toHaveBeenCalledOnce();
     expect(onGetTokens).toHaveBeenCalledOnce();
     const lines = setCookieLines(response);
-    expect(lines.some((line) => line.includes("Max-Age=0"))).toBe(true);
+    expect(lines.filter((line) => line.includes("Max-Age=0")).map((line) => line.split("=")[0])).toEqual(
+      flows.map((flow) => flow.cookie.split("=")[0]),
+    );
     const checked = lines.find((line) => line.startsWith("reducates_account_sso_checked="));
     expect(checked).toContain("reducates_account_sso_checked=0");
     expect(checked).toContain("Path=/");
@@ -691,9 +755,5 @@ it("starts login on the default path with the registered callback", async () => 
   const silentLocation = new URL(silentResponse.headers.get("location")!);
   expect(silentLocation.searchParams.get("prompt")).toBe("none");
   expect(silentLocation.searchParams.get("response_mode")).toBe("query");
-  expect(
-    setCookieLines(silentResponse).some(
-      (line) => line.startsWith("reducates_account_sso_silent=1") && line.includes("Path=/api/reducates-account"),
-    ),
-  ).toBe(true);
+  expect(flowOf(silentResponse).silent).toBe(true);
 });

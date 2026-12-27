@@ -1,4 +1,9 @@
-/** Cookie names holding the single-use login flow state. */
+/**
+ * Cookie names holding the single-use login flow state, for routes you build yourself.
+ *
+ * These names hold one sign-in per browser: tabs that sign in at once overwrite each other.
+ * `createReducatesAccountRouter` keeps every sign-in in a cookie of its own instead.
+ */
 export const FLOW_COOKIE_NAMES = {
   state: "reducates_account_sso_state",
   verifier: "reducates_account_sso_verifier",
