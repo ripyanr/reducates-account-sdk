@@ -1,9 +1,8 @@
-import { utf8ToBytes } from "../bytes";
 import { createReducatesAccountClient, type ReducatesAccountClient } from "../client/client";
 import type { TokenPair, UserInfo } from "../client/dto";
 import { ReducatesAccountError } from "../client/errors";
 import { resolveConfig, type ReducatesAccountSsoOptions } from "../config";
-import { createPkceChallengePair, createState, timingSafeEqual } from "../flow/pkce";
+import { createPkceChallengePair, createState } from "../flow/pkce";
 import { redact } from "../redact";
 import {
   parseReducatesAccountWebhook,
@@ -16,21 +15,16 @@ import { accountWebhookHeader } from "../webhooks/headers";
 import { verifyReducatesAccountWebhook } from "../webhooks/verifier";
 import {
   appendSetCookies,
-  buildClearFlowCookies,
-  buildFlowCookies,
   parseCookies,
-  readFlowCookies,
-  serializeCookie,
   type FlowCookieOptions,
 } from "./cookies";
+import { buildClearAllFlowCookies, buildClearFlowCookie, buildStartFlowCookies, readFlow } from "./flows";
 import {
   buildClearSilentCheckedCookie,
   buildSilentCheckedCookie,
   SILENT_SSO_COOKIES,
   type SilentCheckedCookieOptions,
 } from "./silent";
-
-const SILENT_FLOW_COOKIE_NAME = "reducates_account_sso_silent";
 
 export interface ReducatesAccountRouterPaths {
   login?: string;
@@ -183,11 +177,11 @@ export function createReducatesAccountRouter(options: ReducatesAccountRouterOpti
     const returnTo = requested ? sanitizeReturnTo(requested, url, redirects.afterLogin) : redirects.afterLogin;
     const storeReturnTo = requested !== null && returnTo !== redirects.afterLogin ? returnTo : undefined;
 
-    const cookieOptions = cookieOptionsFor(url);
-    const cookies = buildFlowCookies({ state, verifier, returnTo: storeReturnTo }, cookieOptions);
-    if (extra.silent) {
-      cookies.push(serializeCookie(SILENT_FLOW_COOKIE_NAME, "1", { ...cookieOptions, domain: undefined }));
-    }
+    const cookies = buildStartFlowCookies(
+      request,
+      { state, verifier, silent: extra.silent ?? false, returnTo: storeReturnTo },
+      cookieOptionsFor(url),
+    );
     return redirect(
       client.authorizationUrl({
         state,
@@ -214,20 +208,15 @@ export function createReducatesAccountRouter(options: ReducatesAccountRouterOpti
   async function handleCallback(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const cookieOptions = cookieOptionsFor(url);
-    const parsedCookies = parseCookies(request.headers.get("cookie"));
-    const hasSilentCookie = Object.hasOwn(parsedCookies, SILENT_FLOW_COOKIE_NAME);
-    const isSilent = parsedCookies[SILENT_FLOW_COOKIE_NAME] === "1";
-    const clearCookies = buildClearFlowCookies(cookieOptions);
-    if (hasSilentCookie) {
-      clearCookies.push(serializeCookie(SILENT_FLOW_COOKIE_NAME, "", { ...cookieOptions, domain: undefined, maxAge: 0 }));
-    }
+    // Only the cookie of this sign-in is cleared: other tabs may still be on their way back.
+    const flow = readFlow(request);
+    const clearCookies = flow ? [buildClearFlowCookie(flow, cookieOptions)] : [];
     const checkedCookieOptions = silentCheckedCookieOptionsFor(cookieOptions);
-    const flow = readFlowCookies(request);
 
     const providerError = url.searchParams.get("error");
     if (providerError) {
-      if (providerError === "login_required" && isSilent) {
-        const hintValue = parsedCookies[hintCookieName] || "0";
+      if (providerError === "login_required" && flow?.silent) {
+        const hintValue = parseCookies(request.headers.get("cookie"))[hintCookieName] || "0";
         const target = sanitizeReturnTo(flow.returnTo ?? null, url, redirects.afterLogin);
         return redirect(target, [...clearCookies, buildSilentCheckedCookie(hintValue, checkedCookieOptions)]);
       }
@@ -235,19 +224,13 @@ export function createReducatesAccountRouter(options: ReducatesAccountRouterOpti
       return redirect(redirects.onError, clearCookies);
     }
 
-    const providedState = url.searchParams.get("state") ?? "";
-    const stateMatches =
-      typeof flow.state === "string" &&
-      timingSafeEqual(utf8ToBytes(flow.state), utf8ToBytes(providedState)) &&
-      flow.state.length === providedState.length;
-    const code = url.searchParams.get("code");
-
-    if (!stateMatches) {
-      console.warn("@reducates-account/sdk: callback state cookie missing or mismatched; rejecting the callback.");
+    if (!flow) {
+      console.warn("@reducates-account/sdk: no sign-in of this browser matches the callback state; rejecting the callback.");
       return redirect(redirects.onError, clearCookies);
     }
-    if (!code || typeof flow.verifier !== "string") {
-      console.warn("@reducates-account/sdk: callback is missing a code or the PKCE verifier cookie.");
+    const code = url.searchParams.get("code");
+    if (!code) {
+      console.warn("@reducates-account/sdk: callback is missing a code.");
       return redirect(redirects.onError, clearCookies);
     }
 
@@ -298,11 +281,7 @@ export function createReducatesAccountRouter(options: ReducatesAccountRouterOpti
 
     await options.onLogout?.(request);
     const cookieOptions = cookieOptionsFor(url);
-    const parsedCookies = parseCookies(request.headers.get("cookie"));
-    const cookies = buildClearFlowCookies(cookieOptions);
-    if (Object.hasOwn(parsedCookies, SILENT_FLOW_COOKIE_NAME)) {
-      cookies.push(serializeCookie(SILENT_FLOW_COOKIE_NAME, "", { ...cookieOptions, domain: undefined, maxAge: 0 }));
-    }
+    const cookies = buildClearAllFlowCookies(request, cookieOptions);
     cookies.push(buildSilentCheckedCookie("0", silentCheckedCookieOptionsFor(cookieOptions)));
 
     const location = globalLogout

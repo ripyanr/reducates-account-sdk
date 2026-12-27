@@ -1,6 +1,6 @@
 {
   "name": "@reducates-account/sdk",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "SDK for Reducates Account: single sign-on, tokens, webhooks, directory, and app launcher for Node.js and Next.js applications.",
   "type": "module",
   "license": "MIT",

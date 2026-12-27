@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 (2026-12-27)
 
+- **Fixed:** tabs that sign in at once through `createReducatesAccountRouter` can all finish. They shared one set of cookies (`reducates_account_sso_state`, `_verifier`, `_return_to`, `_silent`), so only the last one worked. Every sign-in now has its own cookie, `reducates_account_sso_flow_<id>`; the oldest are dropped beyond 10 or about 6 KB.
+- **Fixed:** a callback that matches no sign-in no longer clears the cookies of the others, and a silent check in one tab is no longer mistaken for the sign-in in another.
+- A sign-in that is under way while you deploy this version has to be started again. `buildFlowCookies`, `readFlowCookies` and `buildClearFlowCookies` are unchanged and still hold one sign-in per browser.
 - Documented the SDK's place in the Reducates ecosystem, added `SECURITY.md` and `docs/README.md`. The package remains MIT-licensed.
 
 ## 0.6.0 (2026-12-23)
